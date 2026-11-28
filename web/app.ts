@@ -1,0 +1,231 @@
+import { s } from "./strings";
+const el = <T extends HTMLElement = HTMLElement>(id: string) =>
+	document.getElementById(id) as T;
+const callInput = el<HTMLInputElement>("call"),
+	ptt = el<HTMLButtonElement>("ptt"),
+	join = el<HTMLButtonElement>("join");
+for (const [id, label] of Object.entries({
+	brand: s.title,
+	signin: s.signIn,
+	callLabel: s.call,
+	join: s.join,
+	leave: s.leave,
+	hint: s.space,
+	stations: s.roster,
+	activity: s.activity,
+	send: s.send,
+	resume: s.resume,
+}))
+	el(id).textContent = label;
+document.title = s.title;
+const message = el<HTMLInputElement>("message");
+message.placeholder = s.chat;
+message.setAttribute("aria-label", s.chat);
+let ws: WebSocket | undefined,
+	audio: AudioContext | undefined,
+	mic: MediaStream | undefined,
+	capture: AudioWorkletNode | undefined;
+let call = "",
+	talker: string | null = null,
+	held = false,
+	end = 0,
+	limit = 180000,
+	nextAudio = 0;
+function send(type: string, extra = {}) {
+	if (ws?.readyState === WebSocket.OPEN)
+		ws.send(JSON.stringify({ type, ...extra }));
+}
+function gate(on: boolean) {
+	for (const track of mic?.getAudioTracks() ?? []) track.enabled = on;
+	capture?.port.postMessage(on);
+}
+function up() {
+	if (!held) return;
+	held = false;
+	gate(false);
+	send("release");
+}
+function down() {
+	if (held || talker || el("room").hidden) return;
+	held = true;
+	send("take");
+}
+function reset(error = "") {
+	const old = ws;
+	ws = undefined;
+	old?.close();
+	for (const track of mic?.getTracks() ?? []) track.stop();
+	if (audio) {
+		audio.onstatechange = null;
+		void audio.close();
+	}
+	audio = undefined;
+	mic = undefined;
+	capture = undefined;
+	held = false;
+	talker = null;
+	nextAudio = 0;
+	el("room").hidden = el("leave").hidden = el("resume").hidden = true;
+	el("identity").textContent = "";
+	el("log").replaceChildren();
+	el("login").hidden = false;
+	join.disabled = false;
+	join.textContent = s.join;
+	el("error").textContent = error;
+}
+function tick() {
+	const remaining = Math.ceil(
+		(talker ? Math.max(0, end - performance.now()) : limit) / 1000,
+	);
+	el("clock").textContent =
+		`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+}
+setInterval(tick, 200);
+function log(line: string) {
+	const item = document.createElement("li"),
+		time = document.createElement("time");
+	time.textContent = new Date().toLocaleTimeString([], {
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+	item.append(time, line);
+	const list = el("log");
+	list.append(item);
+	if (list.children.length > 80) list.firstElementChild?.remove();
+	list.scrollTop = list.scrollHeight;
+}
+function play(data: ArrayBuffer) {
+	if (!audio || audio.state !== "running" || data.byteLength !== 640) return;
+	const samples = new Int16Array(data);
+	const buffer = audio.createBuffer(1, samples.length, 16000);
+	const channel = buffer.getChannelData(0);
+	for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+	if (nextAudio < audio.currentTime) nextAudio = audio.currentTime + 0.05;
+	if (nextAudio > audio.currentTime + 0.25) return;
+	const source = audio.createBufferSource();
+	source.buffer = buffer;
+	source.connect(audio.destination);
+	source.start(nextAudio);
+	nextAudio += buffer.duration;
+}
+function connect() {
+	const sock = new WebSocket(
+		new URL("/socket", location.href.replace(/^http/, "ws")),
+	);
+	ws = sock;
+	sock.binaryType = "arraybuffer";
+	sock.onopen = () => send("join", { call });
+	sock.onclose = () => {
+		if (ws === sock) reset(s.offline);
+	};
+	sock.onmessage = ({ data }) => {
+		if (ws !== sock) return;
+		if (data instanceof ArrayBuffer) {
+			play(data);
+			return;
+		}
+		const m = JSON.parse(data);
+		if (m.type === "error") {
+			reset(m.code === "duplicate" ? s.duplicate : s.invalid);
+			return;
+		}
+		if (m.type === "chat") {
+			log(`${m.call} · ${m.text}`);
+			return;
+		}
+		if (m.type !== "state") return;
+		el("room").hidden = el("leave").hidden = false;
+		el("login").hidden = true;
+		el("identity").textContent = call;
+		const own = m.talker === call;
+		if (m.talker !== talker) gate(own && held);
+		talker = m.talker;
+		limit = m.limit;
+		end = performance.now() + m.remaining;
+		el("status").textContent = talker ? `${s.now}: ${talker}` : s.idle;
+		ptt.disabled = Boolean(talker && !own);
+		ptt.dataset.state = own ? "own" : "listen";
+		el("action").textContent = own ? s.release : talker ? s.locked : s.hold;
+		el("count").textContent = String(m.members.length);
+		el("roster").replaceChildren(
+			...m.members.map((id: string) => {
+				const item = document.createElement("li");
+				item.textContent = id;
+				if (id === talker) item.className = "active";
+				return item;
+			}),
+		);
+		tick();
+		log(`${m.call} ${s[m.event as keyof typeof s]}`);
+	};
+}
+el("entry").onsubmit = async (event) => {
+	event.preventDefault();
+	if (join.disabled) return;
+	call = callInput.value.trim().toUpperCase();
+	join.disabled = true;
+	join.textContent = s.connecting;
+	el("error").textContent = "";
+	try {
+		audio = new AudioContext();
+		await audio.resume();
+		audio.onstatechange = () => {
+			el("resume").hidden = audio?.state === "running";
+		};
+		mic = await navigator.mediaDevices.getUserMedia({
+			audio: { channelCount: 1, echoCancellation: true },
+		});
+		gate(false);
+		await audio.audioWorklet.addModule("/capture.js");
+		capture = new AudioWorkletNode(audio, "capture");
+		audio.createMediaStreamSource(mic).connect(capture);
+		capture.connect(audio.destination);
+		capture.port.onmessage = ({ data }) => {
+			if (
+				held &&
+				talker === call &&
+				ws?.readyState === WebSocket.OPEN &&
+				ws.bufferedAmount < 8192
+			)
+				ws.send(data);
+		};
+		connect();
+	} catch {
+		reset(s.audioError);
+	}
+};
+el("resume").onclick = () => void audio?.resume();
+el("leave").onclick = () => reset();
+ptt.onpointerdown = (e) => {
+	if (e.button !== 0 || !e.isPrimary) return;
+	e.preventDefault();
+	ptt.setPointerCapture(e.pointerId);
+	down();
+};
+ptt.oncontextmenu = (e) => e.preventDefault();
+ptt.onlostpointercapture = ptt.onpointerup = ptt.onpointercancel = up;
+window.onkeydown = (e) => {
+	if (
+		e.code !== "Space" ||
+		el("room").hidden ||
+		(e.target instanceof HTMLElement &&
+			e.target.closest("input,textarea,button") &&
+			e.target !== ptt)
+	)
+		return;
+	e.preventDefault();
+	if (!e.repeat) down();
+};
+window.onkeyup = (e) => {
+	if (e.code === "Space") up();
+};
+window.onblur = up;
+document.onvisibilitychange = () => {
+	if (document.hidden) up();
+};
+window.onpagehide = () => reset();
+el("chat").onsubmit = (e) => {
+	e.preventDefault();
+	send("chat", { text: message.value });
+	message.value = "";
+};
