@@ -1,0 +1,92 @@
+import type { ServerWebSocket } from "bun";
+import { Room, normalizeCall } from "./room";
+const seconds = Number(process.env.TALK_LIMIT_SECONDS ?? 180);
+if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400)
+	throw Error("Invalid TALK_LIMIT_SECONDS");
+type Peer = ServerWebSocket<{ call: string }>;
+const peers = new Map<string, Peer>();
+const room = new Room(seconds * 1000, (event, call) => {
+	const message = JSON.stringify({
+		type: "state",
+		...room.snapshot(),
+		event,
+		call,
+	});
+	for (const peer of peers.values()) peer.send(message);
+});
+const assets = new Set(["/index.html", "/style.css", "/app.js", "/capture.js"]);
+Bun.serve<{ call: string }>({
+	port: Number(process.env.PORT ?? 8796),
+	fetch(req, server) {
+		const url = new URL(req.url);
+		if (url.pathname === "/socket") {
+			const origin = req.headers.get("origin");
+			if (origin && new URL(origin).host !== req.headers.get("host"))
+				return new Response(null, { status: 403 });
+			if (server.upgrade(req, { data: { call: "" } })) return;
+			return new Response(null, { status: 426 });
+		}
+		if (url.pathname === "/health") return new Response("ok");
+		const path = url.pathname === "/" ? "/index.html" : url.pathname;
+		if (!assets.has(path)) return new Response(null, { status: 404 });
+		return new Response(Bun.file(`dist${path}`), {
+			headers: { "Cache-Control": "no-cache" },
+		});
+	},
+	websocket: {
+		idleTimeout: 30,
+		sendPings: true,
+		maxPayloadLength: 4096,
+		backpressureLimit: 65536,
+		closeOnBackpressureLimit: true,
+		message(peer, data) {
+			const call = peer.data.call;
+			if (typeof data !== "string") {
+				if (data.byteLength === 640 && room.owns(call))
+					for (const other of peers.values())
+						if (other !== peer && other.getBufferedAmount() < 8192)
+							other.sendBinary(data);
+				return;
+			}
+			let msg: { type?: unknown; call?: unknown; text?: unknown } | null;
+			try {
+				msg = JSON.parse(data);
+			} catch {
+				return;
+			}
+			if (!call && msg?.type === "join") {
+				const id = normalizeCall(msg.call);
+				if (!id || peers.has(id)) {
+					peer.send(
+						JSON.stringify({
+							type: "error",
+							code: id ? "duplicate" : "invalid",
+						}),
+					);
+					return;
+				}
+				peer.data.call = id;
+				peers.set(id, peer);
+				room.join(id);
+			} else if (call && msg?.type === "take") room.take(call);
+			else if (call && msg?.type === "release") room.release(call);
+			else if (
+				call &&
+				msg?.type === "chat" &&
+				typeof msg.text === "string" &&
+				msg.text.trim()
+			) {
+				const packet = JSON.stringify({
+					type: "chat",
+					call,
+					text: msg.text.trim().slice(0, 240),
+				});
+				for (const other of peers.values()) other.send(packet);
+			}
+		},
+		close(peer) {
+			const call = peer.data.call;
+			if (peers.delete(call)) room.leave(call);
+		},
+	},
+});

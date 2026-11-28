@@ -1,0 +1,16 @@
+{
+	"name": "net-room",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "bun build web/app.ts web/capture.js --outdir dist && cp web/index.html web/style.css dist/",
+		"lint": "biome lint src web scripts tests",
+		"test:unit": "bun test tests/room.test.ts",
+		"test:e2e": "playwright test",
+		"start": "bun src/server.ts"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.3.6",
+		"@playwright/test": "1.60.0"
+	}
+}
