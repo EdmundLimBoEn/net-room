@@ -302,7 +302,8 @@ test("peer chat preserves the reader's scroll position unless at the bottom", as
 	await page.goto("/");
 	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
 	await page.getByRole("button", { name: s.join }).click();
-	const log = page.getByRole("log");
+	const log = page.getByRole("log", { name: "Activity" });
+	await expect(log).toContainText("9V1SST · message 1");
 	const rows = log.locator("li");
 	await expect(rows).toHaveCount(11);
 	await log.evaluate((list) => {
