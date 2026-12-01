@@ -272,7 +272,7 @@ window.onkeydown = (e) => {
 		e.code !== "Space" ||
 		el("room").hidden ||
 		(e.target instanceof HTMLElement &&
-			e.target.closest("input,textarea,button") &&
+			e.target.closest("input,textarea,button,#log") &&
 			e.target !== ptt)
 	)
 		return;

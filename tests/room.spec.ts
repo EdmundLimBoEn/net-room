@@ -605,3 +605,54 @@ test("countdown only mutates when the displayed second changes", async ({
 	await page.clock.runFor(2000);
 	await expect(clock).toHaveAttribute("data-mutations", "3");
 });
+
+test("Space scrolls the focused Activity log without taking the floor", async ({
+	page,
+}) => {
+	const floorMessages: string[] = [];
+	await page.routeWebSocket("**/socket", (socket) => {
+		socket.onMessage((message) => {
+			if (typeof message !== "string") return;
+			const { type } = JSON.parse(message);
+			if (type === "take" || type === "release") floorMessages.push(type);
+			if (type !== "join") return;
+			socket.send(
+				JSON.stringify({
+					type: "state",
+					event: "joined",
+					call: "K0EDL",
+					talker: null,
+					members: ["K0EDL"],
+					limit: 180000,
+					remaining: 0,
+				}),
+			);
+			for (let i = 1; i <= 20; i++)
+				socket.send(
+					JSON.stringify({ type: "chat", call: "9V1SST", text: `message ${i}` }),
+				);
+		});
+	});
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	const log = page.getByRole("log", { name: s.activity });
+	await expect(log.locator("li")).toHaveCount(21);
+	const ptt = page.locator("#ptt");
+	await ptt.focus();
+	await page.keyboard.press("Tab");
+	await expect(log).toBeFocused();
+	await log.evaluate((list) => {
+		if (list.scrollHeight <= list.clientHeight) throw Error("Log must overflow");
+		list.scrollTop = 0;
+	});
+	await page.keyboard.press("Space");
+	await expect.poll(() => log.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+	expect(floorMessages).toEqual([]);
+
+	await ptt.focus();
+	await page.keyboard.down("Space");
+	await expect.poll(() => floorMessages).toEqual(["take"]);
+	await page.keyboard.up("Space");
+	await expect.poll(() => floorMessages).toEqual(["take", "release"]);
+});
