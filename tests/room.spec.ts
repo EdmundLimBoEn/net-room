@@ -682,6 +682,88 @@ test("microphone loss resets only the owning join attempt", async ({
 	await page.keyboard.up("Space");
 });
 
+test("capture failure releases the floor and resets only the owning join", async ({
+	browser,
+	page,
+	baseURL,
+}) => {
+	await page.addInitScript(() => {
+		const getUserMedia = navigator.mediaDevices.getUserMedia.bind(
+			navigator.mediaDevices,
+		);
+		let requests = 0;
+		navigator.mediaDevices.getUserMedia = async (constraints) => {
+			const stream = await getUserMedia(constraints);
+			const track = stream.getAudioTracks()[0];
+			const request = ++requests;
+			const stop = track.stop.bind(track);
+			track.stop = () => {
+				stop();
+				document.body.setAttribute(`data-stopped-${request}`, track.readyState);
+			};
+			return stream;
+		};
+		const WorkletNode = AudioWorkletNode;
+		let nodes = 0;
+		window.AudioWorkletNode = class extends WorkletNode {
+			constructor(...args: ConstructorParameters<typeof WorkletNode>) {
+				super(...args);
+				window.addEventListener(`fail-capture-${++nodes}`, () => {
+					this.dispatchEvent(new Event("processorerror"));
+				});
+			}
+		};
+	});
+	const listener = await browser.newPage({
+		baseURL,
+		permissions: ["microphone"],
+	});
+	try {
+		await listener.goto("/");
+		await listener.getByLabel(s.call, { exact: true }).fill("9V1SST");
+		await listener.getByRole("button", { name: s.join }).click();
+		await expect(listener.locator("#room")).toBeVisible();
+
+		await page.goto("/");
+		await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+		const join = page.getByRole("button", { name: s.join });
+		await join.click();
+		await expect(page.locator("#room")).toBeVisible();
+		await page.keyboard.down("Space");
+		await expect(page.locator("#action")).toHaveText(s.release);
+		await expect(listener.locator("#ptt")).toBeDisabled();
+
+		await page.evaluate(() =>
+			window.dispatchEvent(new Event("fail-capture-1")),
+		);
+		await expect(page.locator("#room")).toBeHidden();
+		await expect(page.locator("#error")).toHaveText(s.audioError);
+		await expect(page.locator("body")).toHaveAttribute(
+			"data-stopped-1",
+			"ended",
+		);
+		await expect(listener.locator("#ptt")).toBeEnabled();
+		await expect(listener.locator("#count")).toHaveText("1");
+		await page.keyboard.up("Space");
+
+		await join.click();
+		await expect(page.locator("#room")).toBeVisible();
+		await page.evaluate(() =>
+			window.dispatchEvent(new Event("fail-capture-1")),
+		);
+		await expect(page.locator("#room")).toBeVisible();
+		await expect(page.locator("#error")).toBeEmpty();
+		await expect(page.locator("body")).not.toHaveAttribute("data-stopped-2");
+		await page.keyboard.down("Space");
+		await expect(page.locator("#action")).toHaveText(s.release);
+		await expect(listener.locator("#ptt")).toBeDisabled();
+		await page.keyboard.up("Space");
+		await expect(listener.locator("#ptt")).toBeEnabled();
+	} finally {
+		await listener.close();
+	}
+});
+
 test("countdown only mutates when the displayed second changes", async ({
 	page,
 }) => {
