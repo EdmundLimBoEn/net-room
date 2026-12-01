@@ -297,6 +297,28 @@ test("two rapid chat submissions retain the rejected draft", async ({ page }) =>
 	await expect(draft).toHaveValue("");
 });
 
+test("identical rapid chat submissions retain the rejected draft", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#room")).toBeVisible();
+	const draft = page.getByLabel(s.chat);
+	const echoes = page.getByRole("log").getByText("K0EDL · repeated");
+	await draft.evaluate((input: HTMLInputElement) => {
+		input.value = "repeated";
+		input.form?.requestSubmit();
+		input.form?.requestSubmit();
+	});
+	await expect(echoes).toHaveCount(1);
+	await expect(draft).toHaveValue("repeated");
+	await page.waitForTimeout(260);
+	await draft.press("Enter");
+	await expect(echoes).toHaveCount(2);
+	await expect(draft).toHaveValue("");
+});
+
 test("chat echo preserves text edited after submission", async ({ page }) => {
 	await page.goto("/");
 	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");

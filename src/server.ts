@@ -129,6 +129,7 @@ export function startServer(
 					type?: unknown;
 					call?: unknown;
 					text?: unknown;
+					id?: unknown;
 					press?: unknown;
 				} | null;
 				try {
@@ -179,6 +180,7 @@ export function startServer(
 						type: "chat",
 						call,
 						text: msg.text.trim().slice(0, 240),
+						id: typeof msg.id === "number" ? msg.id : undefined,
 					});
 					for (const other of peers.values()) other.send(packet);
 				}
