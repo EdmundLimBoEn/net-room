@@ -21,7 +21,8 @@ document.title = s.title;
 const message = el<HTMLInputElement>("message");
 message.placeholder = s.chat;
 message.setAttribute("aria-label", s.chat);
-let submittedChat: string | undefined;
+let chatSequence = 0;
+let submittedChat: { id: number; text: string } | undefined;
 message.oninput = () => {
 	submittedChat = undefined;
 };
@@ -154,8 +155,9 @@ function connect(owner: JoinAttempt) {
 			if (
 				m.call === call &&
 				submittedChat !== undefined &&
-				message.value === submittedChat &&
-				m.text === submittedChat.trim().slice(0, 240)
+				m.id === submittedChat.id &&
+				message.value === submittedChat.text &&
+				m.text === submittedChat.text.trim().slice(0, 240)
 			) {
 				message.value = "";
 				submittedChat = undefined;
@@ -287,6 +289,6 @@ el("chat").onsubmit = (e) => {
 	e.preventDefault();
 	if (attempt?.ws?.readyState !== WebSocket.OPEN || !message.value.trim())
 		return;
-	submittedChat = message.value;
-	send("chat", { text: submittedChat });
+	submittedChat = { id: ++chatSequence, text: message.value };
+	send("chat", submittedChat);
 };
