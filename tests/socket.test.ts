@@ -63,6 +63,13 @@ test.each([
 	expect((await fetch(url, { headers: { Origin: origin } })).status).toBe(403);
 });
 
+test("accepts a matching loopback Origin when PUBLIC_ORIGIN is empty", async () => {
+	server.stop(true);
+	server = startServer(0, { publicOrigin: "" });
+	const { socket } = await openSocket(`http://127.0.0.1:${server.port}`);
+	expect(socket.readyState).toBe(WebSocket.OPEN);
+});
+
 test("accepts a matching Origin for upgrade", async () => {
 	const origin = `http://127.0.0.1:${server.port}`;
 	expect(

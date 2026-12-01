@@ -24,7 +24,7 @@ export function startServer(
 		membershipIntervalMs = MEMBERSHIP_INTERVAL_MS,
 	} = {},
 ) {
-	if (publicOrigin !== undefined) {
+	if (publicOrigin) {
 		if (!URL.canParse(publicOrigin)) throw Error("Invalid PUBLIC_ORIGIN");
 		const parsed = new URL(publicOrigin);
 		if (
@@ -81,7 +81,7 @@ export function startServer(
 						if (
 							parsed.origin === "null" ||
 							parsed.origin !== origin ||
-							parsed.origin !== (publicOrigin ?? `http://127.0.0.1:${server.port}`)
+							parsed.origin !== (publicOrigin || `http://127.0.0.1:${server.port}`)
 						)
 							return new Response(null, { status: 403 });
 					} catch {
