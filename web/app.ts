@@ -126,6 +126,7 @@ function log(line: string) {
 	if (trimming) list.firstElementChild?.remove();
 	if (atBottom) list.scrollTop = list.scrollHeight;
 	else if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - top;
+	else if (trimming) list.scrollTop = 0;
 }
 function play(data: ArrayBuffer) {
 	const audio = attempt?.audio;

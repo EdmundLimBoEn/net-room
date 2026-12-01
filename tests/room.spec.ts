@@ -355,6 +355,38 @@ test("peer chat preserves the reader's scroll position unless at the bottom", as
 	await expect(rows.last()).toHaveText(/9V1SST · message 81$/);
 	await expect(rows).toHaveCount(80);
 	expect(Math.abs((await relativeTop()) - before)).toBeLessThanOrEqual(1);
+
+	sendPeerChat(`tall message ${"long text ".repeat(320)}`);
+	for (let i = 2; i <= 80; i++) sendPeerChat(`tall case ${i}`);
+	await expect(rows.last()).toHaveText(/9V1SST · tall case 80$/);
+	await expect(rows).toHaveCount(80);
+	await expect(rows.first()).toContainText("tall message");
+	await log.evaluate((list) => {
+		const first = list.firstElementChild;
+		if (!first) throw Error("Missing first entry");
+		list.scrollTop = list.clientHeight;
+		if (
+			first.getBoundingClientRect().bottom <=
+			list.getBoundingClientRect().bottom
+		)
+			throw Error("First entry must extend beyond the viewport");
+	});
+
+	sendPeerChat("tall case 81");
+	await expect(rows.last()).toHaveText(/9V1SST · tall case 81$/);
+	await expect(rows).toHaveCount(80);
+	await expect(rows.first()).toHaveText(/9V1SST · tall case 2$/);
+	expect(
+		Math.abs(
+			await rows.first().evaluate((row) => {
+				const list = row.parentElement;
+				if (!list) throw Error("Missing log");
+				return (
+					row.getBoundingClientRect().top - list.getBoundingClientRect().top
+				);
+			}),
+		),
+	).toBeLessThanOrEqual(1);
 });
 
 test("two rapid chat submissions retain the rejected draft", async ({ page }) => {
