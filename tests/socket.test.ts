@@ -14,7 +14,7 @@ let server: ReturnType<typeof startServer>;
 const sockets: WebSocket[] = [];
 
 beforeEach(() => {
-	server = startServer(0);
+	server = startServer(0, { publicOrigin: "" });
 });
 afterEach(() => {
 	for (const socket of sockets.splice(0)) socket.close();
@@ -212,7 +212,7 @@ test("membership roster broadcasts are bounded during repeated join/leave churn"
 
 test("newly joined socket receives initial state before the membership broadcast", async () => {
 	server.stop(true);
-	server = startServer(0, { membershipIntervalMs: 1000 });
+	server = startServer(0, { publicOrigin: "", membershipIntervalMs: 1000 });
 	const listener = await connect("K0EDL");
 	listener.send("take");
 	await eventually(() => listener.packets.some((p) => p.event === "talking"));
@@ -237,7 +237,7 @@ test("newly joined socket receives initial state before the membership broadcast
 
 test("floor release on disconnect is immediate even with a pending membership broadcast", async () => {
 	server.stop(true);
-	server = startServer(0, { membershipIntervalMs: 1000 });
+	server = startServer(0, { publicOrigin: "", membershipIntervalMs: 1000 });
 	const listener = await connect("K0EDL");
 	const owner = await connect("9V1SST");
 	owner.send("take");
@@ -260,7 +260,7 @@ test("floor release on disconnect is immediate even with a pending membership br
 
 function restartWithLimits(maxSockets: number, joinTimeoutMs = 5000) {
 	server.stop(true);
-	server = startServer(0, { maxSockets, joinTimeoutMs });
+	server = startServer(0, { publicOrigin: "", maxSockets, joinTimeoutMs });
 }
 
 test("room socket cap includes joined and pending sockets", async () => {
