@@ -25,8 +25,11 @@ async function eventually(predicate: () => boolean) {
 	expect(predicate()).toBe(true);
 }
 
-async function openSocket() {
-	const socket = new WebSocket(`ws://127.0.0.1:${server.port}/socket`);
+async function openSocket(origin?: string) {
+	const socket = new WebSocket(
+		`ws://127.0.0.1:${server.port}/socket`,
+		origin === undefined ? undefined : { headers: { Origin: origin } },
+	);
 	sockets.push(socket);
 	const packets: Packet[] = [];
 	socket.onmessage = (event) => packets.push(JSON.parse(event.data));
@@ -47,6 +50,34 @@ async function connect(call: string) {
 	);
 	return { socket, packets, send };
 }
+
+test.each([
+	["malformed", "not-a-url"],
+	["opaque null", "null"],
+	["opaque URL", "data:text/plain,example"],
+	["empty", ""],
+	["mismatched", "https://example.invalid"],
+])("rejects %s Origin with 403", async (_name, origin) => {
+	const url = `http://127.0.0.1:${server.port}/socket`;
+	expect((await fetch(url, { headers: { Origin: origin } })).status).toBe(403);
+});
+
+test("accepts a matching Origin for upgrade", async () => {
+	const origin = `http://127.0.0.1:${server.port}`;
+	expect(
+		(await fetch(`${origin}/socket`, { headers: { Origin: origin } })).status,
+	).toBe(426);
+	const { socket } = await openSocket(origin);
+	expect(socket.readyState).toBe(WebSocket.OPEN);
+});
+
+test("accepts a socket without an Origin", async () => {
+	expect((await fetch(`http://127.0.0.1:${server.port}/socket`)).status).toBe(
+		426,
+	);
+	const { socket } = await openSocket();
+	expect(socket.readyState).toBe(WebSocket.OPEN);
+});
 
 test("rapid chat is limited per socket independently of floor acquisition", async () => {
 	const listener = await connect("K0EDL");

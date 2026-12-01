@@ -42,8 +42,18 @@ export function startServer(
 			const url = new URL(req.url);
 			if (url.pathname === "/socket") {
 				const origin = req.headers.get("origin");
-				if (origin && new URL(origin).host !== req.headers.get("host"))
-					return new Response(null, { status: 403 });
+				if (origin !== null) {
+					try {
+						const parsed = new URL(origin);
+						if (
+							parsed.origin === "null" ||
+							parsed.host !== req.headers.get("host")
+						)
+							return new Response(null, { status: 403 });
+					} catch {
+						return new Response(null, { status: 403 });
+					}
+				}
 				if (admitted >= maxSockets)
 					return new Response(null, { status: 503 });
 				admitted++;
