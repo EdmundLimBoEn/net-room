@@ -32,9 +32,10 @@ type JoinAttempt = {
 	ws?: WebSocket;
 };
 let attempt: JoinAttempt | undefined;
+type HoldInput = "Space" | `pointer:${number}`;
 let call = "",
 	talker: string | null = null,
-	held = false,
+	held: HoldInput | null = null,
 	press = 0,
 	end = 0,
 	limit = 180000,
@@ -53,16 +54,16 @@ function cancelRetry() {
 	clearTimeout(retry);
 	retry = undefined;
 }
-function up() {
-	if (!held) return;
-	held = false;
+function up(input?: HoldInput) {
+	if (!held || (input !== undefined && held !== input)) return;
+	held = null;
 	cancelRetry();
 	gate(false);
 	send("release");
 }
-function down() {
+function down(input: HoldInput) {
 	if (held || talker || el("room").hidden) return;
-	held = true;
+	held = input;
 	send("take", { press: ++press });
 }
 function reset(error = "") {
@@ -77,7 +78,7 @@ function reset(error = "") {
 		old.audio.onstatechange = null;
 		void old.audio.close();
 	}
-	held = false;
+	held = null;
 	cancelRetry();
 	talker = null;
 	nextAudio = 0;
@@ -176,7 +177,7 @@ function connect(owner: JoinAttempt) {
 		el("login").hidden = true;
 		el("identity").textContent = call;
 		const own = m.talker === call;
-		if (m.talker !== talker) gate(own && held);
+		if (m.talker !== talker) gate(own && held !== null);
 		talker = m.talker;
 		if (talker) cancelRetry();
 		limit = m.limit;
@@ -252,10 +253,11 @@ ptt.onpointerdown = (e) => {
 	if (e.button !== 0 || !e.isPrimary) return;
 	e.preventDefault();
 	ptt.setPointerCapture(e.pointerId);
-	down();
+	down(`pointer:${e.pointerId}`);
 };
 ptt.oncontextmenu = (e) => e.preventDefault();
-ptt.onlostpointercapture = ptt.onpointerup = ptt.onpointercancel = up;
+ptt.onlostpointercapture = ptt.onpointerup = ptt.onpointercancel = (e) =>
+	up(`pointer:${e.pointerId}`);
 window.onkeydown = (e) => {
 	if (
 		e.code !== "Space" ||
@@ -266,12 +268,12 @@ window.onkeydown = (e) => {
 	)
 		return;
 	e.preventDefault();
-	if (!e.repeat) down();
+	if (!e.repeat) down("Space");
 };
 window.onkeyup = (e) => {
-	if (e.code === "Space") up();
+	if (e.code === "Space") up("Space");
 };
-window.onblur = up;
+window.onblur = () => up();
 document.onvisibilitychange = () => {
 	if (document.hidden) up();
 };

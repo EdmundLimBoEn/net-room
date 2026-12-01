@@ -79,6 +79,36 @@ for (const [name, width, height] of [
 	});
 }
 
+for (const input of ["pointer", "Space"] as const) {
+	test(`${input} hold ignores an unrelated release`, async ({ page }) => {
+		await page.goto("/");
+		await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+		await page.getByRole("button", { name: s.join }).click();
+		await expect(page.locator("#room")).toBeVisible();
+		const ptt = page.locator("#ptt");
+		const action = page.locator("#action");
+		await ptt.hover();
+		if (input === "pointer") await page.mouse.down();
+		else await page.keyboard.down("Space");
+		await expect(action).toHaveText(s.release);
+
+		if (input === "pointer") await page.keyboard.up("Space");
+		else await ptt.dispatchEvent("pointerup", { pointerId: 1 });
+
+		// The chat echo confirms the server processed any preceding release.
+		await page.getByLabel(s.chat).fill("still holding");
+		await page
+			.locator("#chat")
+			.evaluate((form: HTMLFormElement) => form.requestSubmit());
+		await expect(page.getByRole("log")).toContainText("K0EDL · still holding");
+		await expect(action).toHaveText(s.release);
+
+		if (input === "pointer") await page.mouse.up();
+		else await page.keyboard.up("Space");
+		await expect(action).toHaveText(s.hold);
+	});
+}
+
 for (const releaseEarly of [false, true]) {
 	test(
 		releaseEarly
