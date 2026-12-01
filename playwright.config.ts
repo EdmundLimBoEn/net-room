@@ -15,6 +15,7 @@ export default defineConfig({
 	},
 	webServer: {
 		command: "PORT=18796 bun start",
+		env: { PUBLIC_ORIGIN: "http://127.0.0.1:18796" },
 		url: "http://127.0.0.1:18796/health",
 	},
 });
