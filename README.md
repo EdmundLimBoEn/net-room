@@ -12,12 +12,12 @@ The server trims and uppercases call signs and checks a basic prefix, digit and 
 Run on the machine hosting the tunnel connector:
 
 ```sh
-docker compose up -d --build --wait
+PUBLIC_ORIGIN=https://net.example.com docker compose up -d --build --wait
 curl --fail http://127.0.0.1:8796/health
 bun scripts/smoke.mjs http://127.0.0.1:8796
 ```
 
-Compose publishes only TCP port 8796 on loopback. In the tunnel's published application routes, point the placeholder hostname **net.example.com** to the HTTP service **http://127.0.0.1:8796**. Preserve the public Host header and allow WebSocket upgrades on the same route. With that route configured, visit **https://net.example.com** and run:
+Compose publishes only TCP port 8796 on loopback. In the tunnel's published application routes, point the placeholder hostname **net.example.com** to the HTTP service **http://127.0.0.1:8796**. Set `PUBLIC_ORIGIN` to the actual public HTTPS origin (without a trailing slash) in the Compose environment or a local .env file. Preserve the public Host header and allow WebSocket upgrades on the same route. With that route configured, visit **https://net.example.com** and run:
 
 ```sh
 bun scripts/smoke.mjs https://net.example.com

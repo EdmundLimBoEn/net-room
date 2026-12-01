@@ -5,6 +5,7 @@ services:
     ports:
       - "127.0.0.1:8796:8796"
     environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       TALK_LIMIT_SECONDS: ${TALK_LIMIT_SECONDS:-180}
     healthcheck:
       test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:8796/health')).ok ? 0 : 1)"]
