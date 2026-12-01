@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { Room } from "../src/room";
 import { startServer } from "../src/server";
 
 type Packet = {
@@ -19,6 +20,7 @@ beforeEach(() => {
 afterEach(() => {
 	for (const socket of sockets.splice(0)) socket.close();
 	server.stop(true);
+	mock.restore();
 });
 
 async function eventually(predicate: () => boolean) {
@@ -185,40 +187,77 @@ test("disconnect frees the floor during the acquisition cooldown", async () => {
 	listener.send("release");
 });
 
+function controlMembershipTimer() {
+	server.stop(true);
+	const membershipIntervalMs = 123456;
+	const realSetTimeout = globalThis.setTimeout;
+	const pending: (() => void)[] = [];
+	spyOn(globalThis, "setTimeout").mockImplementation((callback, delay, ...args) => {
+		if (delay !== membershipIntervalMs)
+			return realSetTimeout(callback, delay, ...args);
+		pending.push(() => callback(...args));
+		// Supply a real timer handle for unref/clearTimeout without running the callback.
+		const handle = realSetTimeout(() => {}, delay);
+		clearTimeout(handle);
+		return handle;
+	});
+	server = startServer(0, { publicOrigin: "", membershipIntervalMs });
+	return {
+		flush() {
+			expect(pending).toHaveLength(1);
+			pending.shift()?.();
+		},
+	};
+}
+
 test("membership roster broadcasts are bounded during repeated join/leave churn", async () => {
+	const clock = controlMembershipTimer();
+	const leaves = spyOn(Room.prototype, "leave");
 	const listener = await connect("K0EDL");
+	clock.flush();
 	for (let batch = 0; batch < 2; batch++) {
 		listener.packets.length = 0;
-		const transient = await Promise.all(
-			Array.from({ length: 12 }, (_, i) =>
-				connect(`K1${String.fromCharCode(65 + i)}`),
+		leaves.mockClear();
+		const calls = Array.from(
+			{ length: 12 },
+			(_, i) => `K1${String.fromCharCode(65 + i)}`,
+		);
+		const transient = await Promise.all(calls.map(connect));
+		for (const peer of transient) peer.socket.close();
+		// Client close events alone do not acknowledge server-side roster removal.
+		await eventually(() =>
+			calls.every((id) =>
+				leaves.mock.calls.some(([call]) => call === id),
 			),
 		);
-		for (const peer of transient) peer.socket.close();
-		await eventually(() =>
-			transient.every(({ socket }) => socket.readyState === WebSocket.CLOSED),
-		);
 		const survivor = await connect("K2ABC");
+		survivor.send("chat", "ready");
+		await eventually(() => listener.packets.some((p) => p.text === "ready"));
+		expect(listener.packets.filter((p) => p.type === "state")).toHaveLength(0);
+		clock.flush();
 		await eventually(() =>
 			listener.packets.some((p) => p.members?.join(",") === "K0EDL,K2ABC"),
 		);
 		expect(listener.packets.filter((p) => p.type === "state")).toHaveLength(1);
 		survivor.socket.close();
+		await eventually(() =>
+			leaves.mock.calls.some(([call]) => call === "K2ABC"),
+		);
+		clock.flush();
 		await eventually(
 			() => listener.packets.at(-1)?.members?.join(",") === "K0EDL",
 		);
+		expect(listener.packets.filter((p) => p.type === "state")).toHaveLength(2);
 	}
 });
 
 test("newly joined socket receives initial state before the membership broadcast", async () => {
-	server.stop(true);
-	server = startServer(0, { publicOrigin: "", membershipIntervalMs: 1000 });
+	const clock = controlMembershipTimer();
 	const listener = await connect("K0EDL");
+	clock.flush();
 	listener.send("take");
 	await eventually(() => listener.packets.some((p) => p.event === "talking"));
-	const start = performance.now();
 	const newcomer = await connect("9V1SST");
-	expect(performance.now() - start).toBeLessThan(500);
 	expect(newcomer.packets[0]).toMatchObject({
 		type: "state",
 		event: "joined",
@@ -226,9 +265,12 @@ test("newly joined socket receives initial state before the membership broadcast
 		members: ["K0EDL", "9V1SST"],
 		talker: "K0EDL",
 	});
+	newcomer.send("chat", "ready");
+	await eventually(() => listener.packets.some((p) => p.text === "ready"));
 	expect(listener.packets.some((p) => p.members?.includes("9V1SST"))).toBe(
 		false,
 	);
+	clock.flush();
 	await eventually(() =>
 		listener.packets.some((p) => p.members?.includes("9V1SST")),
 	);
@@ -236,24 +278,25 @@ test("newly joined socket receives initial state before the membership broadcast
 });
 
 test("floor release on disconnect is immediate even with a pending membership broadcast", async () => {
-	server.stop(true);
-	server = startServer(0, { publicOrigin: "", membershipIntervalMs: 1000 });
+	const clock = controlMembershipTimer();
 	const listener = await connect("K0EDL");
 	const owner = await connect("9V1SST");
 	owner.send("take");
 	await eventually(() => listener.packets.some((p) => p.event === "talking"));
-	const start = performance.now();
 	owner.socket.close();
 	await eventually(() => listener.packets.some((p) => p.event === "released"));
-	expect(performance.now() - start).toBeLessThan(500);
 	expect(listener.packets.find((p) => p.event === "released")).toMatchObject({
 		talker: null,
 		members: ["K0EDL"],
 	});
-	expect(listener.packets.some((p) => p.event === "left")).toBe(false);
 	listener.send("take");
 	await eventually(() =>
 		listener.packets.some((p) => p.event === "talking" && p.talker === "K0EDL"),
+	);
+	expect(listener.packets.some((p) => p.event === "left")).toBe(false);
+	clock.flush();
+	await eventually(() =>
+		listener.packets.some((p) => p.event === "left" && p.call === "9V1SST"),
 	);
 	listener.send("release");
 });
