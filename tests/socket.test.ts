@@ -148,6 +148,7 @@ test("rapid floor acquisition is limited and the owner can still release", async
 		["talking", "9V1SST"],
 		["released", null],
 	]);
+	await eventually(() => sender.packets.some((p) => p.type === "takeCooldown"));
 	const cooldown = sender.packets.find((p) => p.type === "takeCooldown");
 	expect(cooldown?.retryAfter).toBeGreaterThan(0);
 	expect(cooldown?.retryAfter).toBeLessThanOrEqual(500);
