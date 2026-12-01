@@ -18,11 +18,21 @@ const MEMBERSHIP_INTERVAL_MS = 250;
 export function startServer(
 	port = Number(process.env.PORT ?? 8796),
 	{
+		publicOrigin = process.env.PUBLIC_ORIGIN,
 		maxSockets = 64,
 		joinTimeoutMs = 5000,
 		membershipIntervalMs = MEMBERSHIP_INTERVAL_MS,
 	} = {},
 ) {
+	if (publicOrigin !== undefined) {
+		if (!URL.canParse(publicOrigin)) throw Error("Invalid PUBLIC_ORIGIN");
+		const parsed = new URL(publicOrigin);
+		if (
+			!["http:", "https:"].includes(parsed.protocol) ||
+			parsed.origin !== publicOrigin
+		)
+			throw Error("Invalid PUBLIC_ORIGIN");
+	}
 	let admitted = 0;
 	const peers = new Map<string, Peer>();
 	const audioRelay = new AudioRelay();
@@ -70,7 +80,8 @@ export function startServer(
 						const parsed = new URL(origin);
 						if (
 							parsed.origin === "null" ||
-							parsed.host !== req.headers.get("host")
+							parsed.origin !== origin ||
+							parsed.origin !== (publicOrigin ?? `http://127.0.0.1:${server.port}`)
 						)
 							return new Response(null, { status: 403 });
 					} catch {

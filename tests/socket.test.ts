@@ -72,6 +72,29 @@ test("accepts a matching Origin for upgrade", async () => {
 	expect(socket.readyState).toBe(WebSocket.OPEN);
 });
 
+test("rejects a same-host Origin with a different scheme", async () => {
+	const response = await fetch(`http://127.0.0.1:${server.port}/socket`, {
+		headers: { Origin: `https://127.0.0.1:${server.port}` },
+	});
+	expect(response.status).toBe(403);
+});
+
+test("accepts the configured HTTPS public Origin over HTTP transport", async () => {
+	server.stop(true);
+	server = startServer(0, { publicOrigin: "https://net.example.com" });
+	const { socket } = await openSocket("https://net.example.com");
+	expect(socket.readyState).toBe(WebSocket.OPEN);
+});
+
+test("rejects HTTP Origin for a configured HTTPS public Origin", async () => {
+	server.stop(true);
+	server = startServer(0, { publicOrigin: "https://net.example.com" });
+	const response = await fetch(`http://127.0.0.1:${server.port}/socket`, {
+		headers: { Origin: "http://net.example.com" },
+	});
+	expect(response.status).toBe(403);
+});
+
 test("accepts a socket without an Origin", async () => {
 	expect((await fetch(`http://127.0.0.1:${server.port}/socket`)).status).toBe(
 		426,
