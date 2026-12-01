@@ -3,3 +3,7 @@ dist/
 test-results/
 playwright-report/
 codedb.snapshot*
+
+.env
+.env.*
+!.env.example
