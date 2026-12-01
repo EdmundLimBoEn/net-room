@@ -9,6 +9,7 @@ for (const [id, label] of Object.entries({
 	signin: s.signIn,
 	callLabel: s.call,
 	join: s.join,
+	cancel: s.cancel,
 	leave: s.leave,
 	hint: s.space,
 	stations: s.roster,
@@ -87,6 +88,7 @@ function reset(error = "") {
 	el("identity").textContent = "";
 	el("log").replaceChildren();
 	el("login").hidden = false;
+	el("cancel").hidden = true;
 	join.disabled = false;
 	join.textContent = s.join;
 	el("error").textContent = error;
@@ -192,7 +194,7 @@ function connect(owner: JoinAttempt) {
 		}
 		if (m.type !== "state") return;
 		el("room").hidden = el("leave").hidden = false;
-		el("login").hidden = true;
+		el("login").hidden = el("cancel").hidden = true;
 		el("identity").textContent = call;
 		const own = m.talker === call;
 		if (m.talker !== talker) gate(own && held !== null);
@@ -222,6 +224,7 @@ el("entry").onsubmit = async (event) => {
 	if (join.disabled) return;
 	call = callInput.value.trim().toUpperCase();
 	join.disabled = true;
+	el("cancel").hidden = false;
 	join.textContent = s.connecting;
 	el("error").textContent = "";
 	let started: JoinAttempt | undefined;
@@ -277,7 +280,7 @@ el("entry").onsubmit = async (event) => {
 	}
 };
 el("resume").onclick = () => void attempt?.audio.resume();
-el("leave").onclick = () => reset();
+el("leave").onclick = el("cancel").onclick = () => reset();
 ptt.onpointerdown = (e) => {
 	if (e.button !== 0 || !e.isPrimary) return;
 	e.preventDefault();
