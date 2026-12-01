@@ -110,9 +110,22 @@ function log(line: string) {
 	item.append(time, line);
 	const list = el("log");
 	const atBottom = list.scrollHeight - list.clientHeight - list.scrollTop <= 1;
+	const trimming = list.children.length >= 80;
+	const anchor =
+		trimming && !atBottom
+			? Array.from(list.children)
+					.slice(1)
+					.find((row) => {
+						const bounds = row.getBoundingClientRect();
+						const viewport = list.getBoundingClientRect();
+						return bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+					})
+			: undefined;
+	const top = anchor?.getBoundingClientRect().top ?? 0;
 	list.append(item);
-	if (list.children.length > 80) list.firstElementChild?.remove();
+	if (trimming) list.firstElementChild?.remove();
 	if (atBottom) list.scrollTop = list.scrollHeight;
+	else if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - top;
 }
 function play(data: ArrayBuffer) {
 	const audio = attempt?.audio;

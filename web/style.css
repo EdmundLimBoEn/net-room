@@ -187,6 +187,7 @@ li.active {
 #log {
 	max-height: 160px;
 	overflow: auto;
+	overflow-anchor: none;
 	margin-bottom: 16px;
 }
 time {

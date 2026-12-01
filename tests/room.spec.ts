@@ -330,6 +330,31 @@ test("peer chat preserves the reader's scroll position unless at the bottom", as
 			(list) => list.scrollHeight - list.clientHeight - list.scrollTop,
 		),
 	).toBeLessThanOrEqual(1);
+
+	for (let i = 14; i <= 80; i++) sendPeerChat(`message ${i}`);
+	await expect(rows).toHaveCount(80);
+	await expect(rows.last()).toHaveText(/9V1SST · message 80$/);
+	const retained = rows.filter({ hasText: /9V1SST · message 30$/ });
+	const relativeTop = () =>
+		retained.evaluate((row) => {
+			const list = row.parentElement;
+			if (!list) throw Error("Missing log");
+			return row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+		});
+	await retained.evaluate((row) => {
+		const list = row.parentElement;
+		if (!list) throw Error("Missing log");
+		list.style.overflowAnchor = "none";
+		list.scrollTop +=
+			row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+	});
+	const before = await relativeTop();
+	expect(Math.abs(before)).toBeLessThanOrEqual(1);
+
+	sendPeerChat("message 81");
+	await expect(rows.last()).toHaveText(/9V1SST · message 81$/);
+	await expect(rows).toHaveCount(80);
+	expect(Math.abs((await relativeTop()) - before)).toBeLessThanOrEqual(1);
 });
 
 test("two rapid chat submissions retain the rejected draft", async ({ page }) => {
