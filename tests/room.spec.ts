@@ -79,6 +79,66 @@ for (const [name, width, height] of [
 	});
 }
 
+test("playback discards frames beyond the scheduling horizon before allocation", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		// Freeze the scheduling clock so a burst always fills the same horizon.
+		Object.defineProperty(AudioContext.prototype, "currentTime", {
+			get: () => 0,
+		});
+		const createBuffer = AudioContext.prototype.createBuffer;
+		AudioContext.prototype.createBuffer = function (...args) {
+			const data = document.body.dataset;
+			data.allocations = String(Number(data.allocations ?? 0) + 1);
+			return createBuffer.apply(this, args);
+		};
+		const start = AudioBufferSourceNode.prototype.start;
+		AudioBufferSourceNode.prototype.start = function (...args) {
+			const data = document.body.dataset;
+			data.scheduled = String(Number(data.scheduled ?? 0) + 1);
+			if (this.buffer?.getChannelData(0).every((sample) => sample === 0.5))
+				data.heard = "yes";
+			return start.apply(this, args);
+		};
+	});
+	await page.routeWebSocket("**/socket", (socket) => {
+		socket.onMessage((message) => {
+			if (typeof message !== "string" || JSON.parse(message).type !== "join")
+				return;
+			socket.send(
+				JSON.stringify({
+					type: "state",
+					event: "joined",
+					call: "K0EDL",
+					talker: "9V1SST",
+					members: ["K0EDL", "9V1SST"],
+					limit: 180000,
+					remaining: 180000,
+				}),
+			);
+			const frame = Buffer.alloc(640);
+			for (let i = 0; i < frame.length; i += 2) frame.writeInt16LE(16384, i);
+			for (let i = 0; i < 20; i++) socket.send(frame);
+			socket.send(
+				JSON.stringify({
+					type: "chat",
+					call: "9V1SST",
+					text: "burst complete",
+				}),
+			);
+		});
+	});
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.getByRole("log")).toContainText("burst complete");
+	const body = page.locator("body");
+	await expect(body).toHaveAttribute("data-heard", "yes");
+	await expect(body).toHaveAttribute("data-scheduled", "13");
+	await expect(body).toHaveAttribute("data-allocations", "13");
+});
+
 for (const input of ["pointer", "Space"] as const) {
 	test(`${input} hold ignores an unrelated release`, async ({ page }) => {
 		await page.goto("/");

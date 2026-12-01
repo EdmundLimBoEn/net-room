@@ -114,12 +114,12 @@ function log(line: string) {
 function play(data: ArrayBuffer) {
 	const audio = attempt?.audio;
 	if (!audio || audio.state !== "running" || data.byteLength !== 640) return;
+	if (nextAudio < audio.currentTime) nextAudio = audio.currentTime + 0.05;
+	if (nextAudio > audio.currentTime + 0.25) return;
 	const samples = new Int16Array(data);
 	const buffer = audio.createBuffer(1, samples.length, 16000);
 	const channel = buffer.getChannelData(0);
 	for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
-	if (nextAudio < audio.currentTime) nextAudio = audio.currentTime + 0.05;
-	if (nextAudio > audio.currentTime + 0.25) return;
 	const source = audio.createBufferSource();
 	source.buffer = buffer;
 	source.connect(audio.destination);
