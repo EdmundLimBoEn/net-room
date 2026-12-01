@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { test, expect, type Page } from "@playwright/test";
 import { s } from "../web/strings";
 
@@ -468,6 +469,86 @@ test("leaving clears an unsent chat draft before another operator joins", async 
 	await page.getByRole("button", { name: s.join }).click();
 	await expect(page.locator("#identity")).toHaveText("9V1SST");
 	await expect(draft).toHaveValue("");
+});
+
+test("worklet load failure stops the microphone and allows retry", async ({
+	page,
+	context,
+	baseURL,
+}) => {
+	// Chromium's AudioWorklet fetch bypasses Playwright page routing.
+	const server = createServer(async (request, response) => {
+		if (request.url === "/capture.js") {
+			response.writeHead(404).end();
+			return;
+		}
+		const path = request.url ?? "/";
+		if (!["/", "/app.js", "/style.css"].includes(path)) {
+			response.writeHead(404).end();
+			return;
+		}
+		const asset = await fetch(new URL(path, baseURL));
+		response.writeHead(asset.status, {
+			"Content-Type": asset.headers.get("content-type") ?? "",
+		});
+		response.end(Buffer.from(await asset.arrayBuffer()));
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const address = server.address();
+	if (!address || typeof address === "string")
+		throw new Error("No test server address");
+	const origin = `http://127.0.0.1:${address.port}`;
+	try {
+		await context.grantPermissions(["microphone"], { origin });
+		await page.addInitScript(() => {
+			const getUserMedia = navigator.mediaDevices.getUserMedia.bind(
+				navigator.mediaDevices,
+			);
+			navigator.mediaDevices.getUserMedia = async (constraints) => {
+				const stream = await getUserMedia(constraints);
+				const track = stream.getAudioTracks()[0];
+				const stop = track.stop.bind(track);
+				track.stop = () => {
+					stop();
+					document.body.dataset.trackState = track.readyState;
+				};
+				return stream;
+			};
+		});
+		await page.goto(origin);
+		await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+		const join = page.getByRole("button", { name: s.join });
+		await join.click();
+		await expect(page.locator("#error")).toHaveText(
+			"Audio setup failed. Join again.",
+		);
+		await expect(page.locator("body")).toHaveAttribute(
+			"data-track-state",
+			"ended",
+		);
+		await expect(join).toBeEnabled();
+	} finally {
+		server.closeAllConnections();
+		server.close();
+	}
+});
+
+test("microphone permission denial retains its own message", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		navigator.mediaDevices.getUserMedia = async () => {
+			throw new DOMException("Permission denied", "NotAllowedError");
+		};
+	});
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	const join = page.getByRole("button", { name: s.join });
+	await join.click();
+	await expect(page.locator("#error")).toHaveText(
+		"Allow microphone access and join again.",
+	);
+	await expect(join).toBeEnabled();
 });
 
 test("a late microphone grant cannot take over a newer join", async ({
