@@ -95,8 +95,9 @@ function tick() {
 	const remaining = Math.ceil(
 		(talker ? Math.max(0, end - performance.now()) : limit) / 1000,
 	);
-	el("clock").textContent =
-		`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+	const clock = el("clock");
+	const display = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+	if (clock.textContent !== display) clock.textContent = display;
 }
 setInterval(tick, 200);
 function log(line: string) {
