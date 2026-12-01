@@ -6,6 +6,7 @@ type Packet = {
 	call: string;
 	event?: string;
 	talker?: string | null;
+	members?: string[];
 	text?: string;
 };
 let server: ReturnType<typeof startServer>;
@@ -142,6 +143,79 @@ test("disconnect frees the floor during the acquisition cooldown", async () => {
 	await eventually(() =>
 		listener.packets.some((p) => p.event === "left" && p.talker === null),
 	);
+	listener.send("take");
+	await eventually(() =>
+		listener.packets.some((p) => p.event === "talking" && p.talker === "K0EDL"),
+	);
+	listener.send("release");
+});
+
+test("membership roster broadcasts are bounded during repeated join/leave churn", async () => {
+	const listener = await connect("K0EDL");
+	for (let batch = 0; batch < 2; batch++) {
+		listener.packets.length = 0;
+		const transient = await Promise.all(
+			Array.from({ length: 12 }, (_, i) =>
+				connect(`K1${String.fromCharCode(65 + i)}`),
+			),
+		);
+		for (const peer of transient) peer.socket.close();
+		await eventually(() =>
+			transient.every(({ socket }) => socket.readyState === WebSocket.CLOSED),
+		);
+		const survivor = await connect("K2ABC");
+		await eventually(() =>
+			listener.packets.some((p) => p.members?.join(",") === "K0EDL,K2ABC"),
+		);
+		expect(listener.packets.filter((p) => p.type === "state")).toHaveLength(1);
+		survivor.socket.close();
+		await eventually(
+			() => listener.packets.at(-1)?.members?.join(",") === "K0EDL",
+		);
+	}
+});
+
+test("newly joined socket receives initial state before the membership broadcast", async () => {
+	server.stop(true);
+	server = startServer(0, { membershipIntervalMs: 1000 });
+	const listener = await connect("K0EDL");
+	listener.send("take");
+	await eventually(() => listener.packets.some((p) => p.event === "talking"));
+	const start = performance.now();
+	const newcomer = await connect("9V1SST");
+	expect(performance.now() - start).toBeLessThan(500);
+	expect(newcomer.packets[0]).toMatchObject({
+		type: "state",
+		event: "joined",
+		call: "9V1SST",
+		members: ["K0EDL", "9V1SST"],
+		talker: "K0EDL",
+	});
+	expect(listener.packets.some((p) => p.members?.includes("9V1SST"))).toBe(
+		false,
+	);
+	await eventually(() =>
+		listener.packets.some((p) => p.members?.includes("9V1SST")),
+	);
+	listener.send("release");
+});
+
+test("floor release on disconnect is immediate even with a pending membership broadcast", async () => {
+	server.stop(true);
+	server = startServer(0, { membershipIntervalMs: 1000 });
+	const listener = await connect("K0EDL");
+	const owner = await connect("9V1SST");
+	owner.send("take");
+	await eventually(() => listener.packets.some((p) => p.event === "talking"));
+	const start = performance.now();
+	owner.socket.close();
+	await eventually(() => listener.packets.some((p) => p.event === "released"));
+	expect(performance.now() - start).toBeLessThan(500);
+	expect(listener.packets.find((p) => p.event === "released")).toMatchObject({
+		talker: null,
+		members: ["K0EDL"],
+	});
+	expect(listener.packets.some((p) => p.event === "left")).toBe(false);
 	listener.send("take");
 	await eventually(() =>
 		listener.packets.some((p) => p.event === "talking" && p.talker === "K0EDL"),
