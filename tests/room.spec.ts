@@ -273,6 +273,65 @@ for (const releaseEarly of [false, true]) {
 	);
 }
 
+test("peer chat preserves the reader's scroll position unless at the bottom", async ({
+	page,
+}) => {
+	let sendPeerChat: (text: string) => void = () => {
+		throw Error("Peer socket not connected");
+	};
+	await page.routeWebSocket("**/socket", (socket) => {
+		sendPeerChat = (text) =>
+			socket.send(JSON.stringify({ type: "chat", call: "9V1SST", text }));
+		socket.onMessage((message) => {
+			if (typeof message !== "string" || JSON.parse(message).type !== "join")
+				return;
+			socket.send(
+				JSON.stringify({
+					type: "state",
+					event: "joined",
+					call: "K0EDL",
+					talker: null,
+					members: ["K0EDL", "9V1SST"],
+					limit: 180000,
+					remaining: 0,
+				}),
+			);
+			for (let i = 1; i <= 10; i++) sendPeerChat(`message ${i}`);
+		});
+	});
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	const log = page.getByRole("log");
+	const rows = log.locator("li");
+	await expect(rows).toHaveCount(11);
+	await log.evaluate((list) => {
+		if (list.scrollHeight <= list.clientHeight) throw Error("Log must overflow");
+		list.scrollTop = 0;
+	});
+	const first = rows.first();
+	await expect(first).toBeInViewport();
+	const position = await first.boundingBox();
+
+	sendPeerChat("while reading");
+	await expect(rows.last()).toHaveText(/9V1SST · while reading$/);
+	await expect(first).toBeInViewport();
+	expect(await first.boundingBox()).toEqual(position);
+	expect(await log.evaluate((list) => list.scrollTop)).toBe(0);
+
+	await log.evaluate((list) => {
+		list.scrollTop = list.scrollHeight;
+	});
+	sendPeerChat("at the bottom");
+	await expect(rows.last()).toHaveText(/9V1SST · at the bottom$/);
+	await expect(rows.last()).toBeInViewport({ ratio: 1 });
+	expect(
+		await log.evaluate(
+			(list) => list.scrollHeight - list.clientHeight - list.scrollTop,
+		),
+	).toBeLessThanOrEqual(1);
+});
+
 test("two rapid chat submissions retain the rejected draft", async ({ page }) => {
 	await page.goto("/");
 	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
