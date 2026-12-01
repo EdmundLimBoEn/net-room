@@ -480,3 +480,67 @@ test("microphone loss resets only the owning join attempt", async ({
 	expect(closed).toBe(1);
 	await page.keyboard.up("Space");
 });
+
+test("countdown only mutates when the displayed second changes", async ({
+	page,
+}) => {
+	await page.routeWebSocket("**/socket", (socket) => {
+		socket.onMessage((message) => {
+			if (typeof message !== "string") return;
+			const { type } = JSON.parse(message);
+			if (!["join", "take", "release"].includes(type)) return;
+			socket.send(
+				JSON.stringify({
+					type: "state",
+					event: type === "take" ? "talking" : "joined",
+					call: "K0EDL",
+					talker: type === "take" ? "K0EDL" : null,
+					members: ["K0EDL"],
+					limit: 180000,
+					remaining: type === "take" ? 180000 : 0,
+				}),
+			);
+		});
+	});
+	const now = new Date("2026-01-01T00:00:00Z");
+	await page.clock.install({ time: now });
+	await page.clock.pauseAt(new Date(now.getTime() + 1000));
+	await page.goto("/");
+	await page.clock.runFor(200);
+	const clock = page.locator("#clock");
+	await expect(clock).toHaveText("3:00");
+	await clock.evaluate((element: HTMLElement) => {
+		element.dataset.mutations = "0";
+		new MutationObserver((records) => {
+			element.dataset.mutations = String(
+				Number(element.dataset.mutations) + records.length,
+			);
+		}).observe(element, { childList: true, characterData: true, subtree: true });
+	});
+
+	await page.clock.runFor(2000);
+	await expect(clock).toHaveAttribute("data-mutations", "0");
+
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#room")).toBeVisible();
+	await page.clock.runFor(2000);
+	await expect(clock).toHaveAttribute("data-mutations", "0");
+
+	await page.keyboard.down("Space");
+	await expect(page.locator("#action")).toHaveText(s.release);
+	await page.clock.runFor(800);
+	await expect(clock).toHaveText("3:00");
+	await expect(clock).toHaveAttribute("data-mutations", "0");
+	await page.clock.runFor(200);
+	await expect(clock).toHaveText("2:59");
+	await expect(clock).toHaveAttribute("data-mutations", "1");
+	await page.clock.runFor(1000);
+	await expect(clock).toHaveText("2:58");
+	await expect(clock).toHaveAttribute("data-mutations", "2");
+
+	await page.keyboard.up("Space");
+	await expect(clock).toHaveText("3:00");
+	await page.clock.runFor(2000);
+	await expect(clock).toHaveAttribute("data-mutations", "3");
+});
