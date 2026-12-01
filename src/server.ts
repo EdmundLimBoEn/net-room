@@ -1,10 +1,12 @@
 import type { ServerWebSocket } from "bun";
+import { AudioRelay } from "./audio-relay";
 import { Room, normalizeCall } from "./room";
 const seconds = Number(process.env.TALK_LIMIT_SECONDS ?? 180);
 if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400)
 	throw Error("Invalid TALK_LIMIT_SECONDS");
 type Peer = ServerWebSocket<{ call: string }>;
 const peers = new Map<string, Peer>();
+const audioRelay = new AudioRelay();
 const room = new Room(seconds * 1000, (event, call) => {
 	const message = JSON.stringify({
 		type: "state",
@@ -43,9 +45,7 @@ Bun.serve<{ call: string }>({
 			const call = peer.data.call;
 			if (typeof data !== "string") {
 				if (data.byteLength === 640 && room.owns(call))
-					for (const other of peers.values())
-						if (other !== peer && other.getBufferedAmount() < 8192)
-							other.sendBinary(data);
+					audioRelay.forward(peer, data, peers.values());
 				return;
 			}
 			let msg: { type?: unknown; call?: unknown; text?: unknown } | null;
