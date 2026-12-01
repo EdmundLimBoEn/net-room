@@ -16,3 +16,6 @@ jobs:
       - run: bun run test:e2e
       - run: docker compose up -d --build --wait
       - run: bun scripts/smoke.mjs http://127.0.0.1:8796
+      - run: bun run test:e2e --grep "desktop room$"
+        env:
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:8796

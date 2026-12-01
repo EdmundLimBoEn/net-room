@@ -5,8 +5,11 @@ for (const [name, width, height] of [
 	["desktop", 1280, 840],
 	["phone", 390, 844],
 ] as const) {
-	test(`${name} room`, async ({ browser, page }) => {
-		const listener = await browser.newPage({ permissions: ["microphone"] });
+	test(`${name} room`, async ({ browser, page, baseURL }) => {
+		const listener = await browser.newPage({
+			baseURL,
+			permissions: ["microphone"],
+		});
 		await listener.addInitScript(() => {
 			const start = AudioBufferSourceNode.prototype.start;
 			AudioBufferSourceNode.prototype.start = function (...args) {
@@ -31,7 +34,7 @@ for (const [name, width, height] of [
 		try {
 			await page.goto("/");
 			await shot("sign-in");
-			await listener.goto("http://127.0.0.1:18796");
+			await listener.goto("/");
 			await join(listener, "9V1SST");
 			await join(page, "K0EDL");
 			await expect(page.locator("#count")).toHaveText("2");
