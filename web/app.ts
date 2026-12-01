@@ -28,6 +28,7 @@ let ws: WebSocket | undefined,
 let call = "",
 	talker: string | null = null,
 	held = false,
+	press = 0,
 	end = 0,
 	limit = 180000,
 	nextAudio = 0;
@@ -39,16 +40,22 @@ function gate(on: boolean) {
 	for (const track of mic?.getAudioTracks() ?? []) track.enabled = on;
 	capture?.port.postMessage(on);
 }
+let retry: ReturnType<typeof setTimeout> | undefined;
+function cancelRetry() {
+	clearTimeout(retry);
+	retry = undefined;
+}
 function up() {
 	if (!held) return;
 	held = false;
+	cancelRetry();
 	gate(false);
 	send("release");
 }
 function down() {
 	if (held || talker || el("room").hidden) return;
 	held = true;
-	send("take");
+	send("take", { press: ++press });
 }
 function reset(error = "") {
 	const old = ws;
@@ -63,6 +70,7 @@ function reset(error = "") {
 	mic = undefined;
 	capture = undefined;
 	held = false;
+	cancelRetry();
 	talker = null;
 	nextAudio = 0;
 	el("room").hidden = el("leave").hidden = el("resume").hidden = true;
@@ -133,6 +141,15 @@ function connect() {
 			log(`${m.call} · ${m.text}`);
 			return;
 		}
+		if (m.type === "takeCooldown") {
+			if (!held || talker || m.press !== press) return;
+			cancelRetry();
+			retry = setTimeout(() => {
+				retry = undefined;
+				if (held && !talker && m.press === press) send("take", { press });
+			}, m.retryAfter);
+			return;
+		}
 		if (m.type !== "state") return;
 		el("room").hidden = el("leave").hidden = false;
 		el("login").hidden = true;
@@ -140,6 +157,7 @@ function connect() {
 		const own = m.talker === call;
 		if (m.talker !== talker) gate(own && held);
 		talker = m.talker;
+		if (talker) cancelRetry();
 		limit = m.limit;
 		end = performance.now() + m.remaining;
 		el("status").textContent = talker ? `${s.now}: ${talker}` : s.idle;

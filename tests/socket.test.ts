@@ -8,6 +8,7 @@ type Packet = {
 	talker?: string | null;
 	members?: string[];
 	text?: string;
+	retryAfter?: number;
 };
 let server: ReturnType<typeof startServer>;
 const sockets: WebSocket[] = [];
@@ -145,6 +146,10 @@ test("rapid floor acquisition is limited and the owner can still release", async
 		["talking", "9V1SST"],
 		["released", null],
 	]);
+	const cooldown = sender.packets.find((p) => p.type === "takeCooldown");
+	expect(cooldown?.retryAfter).toBeGreaterThan(0);
+	expect(cooldown?.retryAfter).toBeLessThanOrEqual(500);
+	expect(listener.packets.some((p) => p.type === "takeCooldown")).toBe(false);
 	listener.send("take");
 	await eventually(() =>
 		sender.packets.some((p) => p.event === "talking" && p.talker === "K0EDL"),

@@ -125,7 +125,12 @@ export function startServer(
 						audioRelay.forward(peer, data, peers.values());
 					return;
 				}
-				let msg: { type?: unknown; call?: unknown; text?: unknown } | null;
+				let msg: {
+					type?: unknown;
+					call?: unknown;
+					text?: unknown;
+					press?: unknown;
+				} | null;
 				try {
 					msg = JSON.parse(data);
 				} catch {
@@ -148,7 +153,17 @@ export function startServer(
 					room.join(id);
 				} else if (call && msg?.type === "take") {
 					const now = performance.now();
-					if (now < peer.data.nextTake) return;
+					if (room.talker) return;
+					if (now < peer.data.nextTake) {
+						peer.send(
+							JSON.stringify({
+								type: "takeCooldown",
+								press: typeof msg.press === "number" ? msg.press : undefined,
+								retryAfter: Math.ceil(peer.data.nextTake - now),
+							}),
+						);
+						return;
+					}
 					if (room.take(call)) peer.data.nextTake = now + TAKE_INTERVAL_MS;
 				} else if (call && msg?.type === "release") room.release(call);
 				else if (
