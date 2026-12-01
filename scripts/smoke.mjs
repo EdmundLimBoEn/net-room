@@ -16,6 +16,7 @@ async function client(call) {
 	socket.binaryType = "arraybuffer";
 	const inbox = [];
 	let notify;
+	let closed;
 	socket.onmessage = ({ data }) => {
 		inbox.push(
 			typeof data === "string" ? JSON.parse(data) : new Uint8Array(data),
@@ -23,6 +24,11 @@ async function client(call) {
 		notify?.();
 	};
 	await new Promise((resolve, reject) => {
+		socket.onclose = ({ code }) => {
+			closed = Error(`Station ${call} socket closed (code ${code})`);
+			notify?.();
+			reject(closed);
+		};
 		socket.onopen = resolve;
 		socket.onerror = () => reject(Error("Connection failed"));
 	});
@@ -36,6 +42,7 @@ async function client(call) {
 				if (m.type === "error") throw Error(m.code);
 				if (matches(m)) return m;
 			}
+			if (closed) throw closed;
 			await new Promise((resolve) => {
 				notify = resolve;
 			});
