@@ -393,3 +393,68 @@ test("a late microphone grant cannot take over a newer join", async ({
 		.poll(() => sockets.every((socket) => socket.isClosed()))
 		.toBe(true);
 });
+
+test("microphone loss resets only the owning join attempt", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		const getUserMedia = navigator.mediaDevices.getUserMedia.bind(
+			navigator.mediaDevices,
+		);
+		let requests = 0;
+		navigator.mediaDevices.getUserMedia = async (constraints) => {
+			const stream = await getUserMedia(constraints);
+			const track = stream.getAudioTracks()[0];
+			window.addEventListener(`end-mic-${++requests}`, () => {
+				track.stop();
+				track.dispatchEvent(new Event("ended"));
+			});
+			return stream;
+		};
+	});
+	let closed = 0;
+	await page.routeWebSocket("**/socket", (socket) => {
+		socket.onClose(() => {
+			closed++;
+		});
+		socket.onMessage((message) => {
+			if (typeof message !== "string") return;
+			const packet = JSON.parse(message);
+			if (packet.type !== "join" && packet.type !== "take") return;
+			socket.send(
+				JSON.stringify({
+					type: "state",
+					event: packet.type === "join" ? "joined" : "talking",
+					call: "K0EDL",
+					talker: packet.type === "take" ? "K0EDL" : null,
+					members: ["K0EDL"],
+					limit: 180000,
+					remaining: 180000,
+				}),
+			);
+		});
+	});
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	const join = page.getByRole("button", { name: s.join });
+	await join.click();
+	await expect(page.locator("#room")).toBeVisible();
+	await page.keyboard.down("Space");
+	await expect(page.locator("#action")).toHaveText(s.release);
+
+	await page.evaluate(() => window.dispatchEvent(new Event("end-mic-1")));
+	await expect(page.locator("#room")).toBeHidden();
+	await expect.poll(() => closed).toBe(1);
+	await expect(page.locator("#error")).toHaveText(s.audioError);
+	await page.keyboard.up("Space");
+
+	await join.click();
+	await expect(page.locator("#room")).toBeVisible();
+	await page.evaluate(() => window.dispatchEvent(new Event("end-mic-1")));
+	await expect(page.locator("#room")).toBeVisible();
+	await expect(page.locator("#error")).toBeEmpty();
+	await page.keyboard.down("Space");
+	await expect(page.locator("#action")).toHaveText(s.release);
+	expect(closed).toBe(1);
+	await page.keyboard.up("Space");
+});

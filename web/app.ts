@@ -224,6 +224,11 @@ el("entry").onsubmit = async (event) => {
 			return;
 		}
 		owner.mic = mic;
+		for (const track of mic.getAudioTracks()) {
+			track.onended = () => {
+				if (attempt === owner) reset(s.audioError);
+			};
+		}
 		gate(false);
 		await audio.audioWorklet.addModule("/capture.js");
 		if (attempt !== owner) return;
