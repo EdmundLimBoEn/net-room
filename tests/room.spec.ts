@@ -85,24 +85,59 @@ for (const releaseEarly of [false, true]) {
 			? "releasing before cooldown expiry cancels the retry"
 			: "holding through cooldown expiry acquires the floor",
 		async ({ page }) => {
+			const call = "K0EDL";
 			const takes: number[] = [];
+			const retryAfter = 500;
+			let cooling = false;
+			let expired = false;
 			let cooldowns = 0;
-			page.on("websocket", (socket) => {
-				socket.on("framesent", ({ payload }) => {
-					if (typeof payload !== "string") return;
-					const packet = JSON.parse(payload);
-					if (packet.type === "take") takes.push(packet.press);
-				});
-				socket.on("framereceived", ({ payload }) => {
-					if (
-						typeof payload === "string" &&
-						JSON.parse(payload).type === "takeCooldown"
-					)
-						cooldowns++;
+			await page.routeWebSocket("**/socket", (socket) => {
+				const state = (event: string, talker: string | null) =>
+					socket.send(
+						JSON.stringify({
+							type: "state",
+							event,
+							call,
+							talker,
+							members: [call],
+							limit: 180000,
+							remaining: talker ? 180000 : 0,
+						}),
+					);
+				socket.onMessage((message) => {
+					if (typeof message !== "string") return;
+					const packet = JSON.parse(message);
+					if (packet.type === "join") state("joined", null);
+					if (packet.type === "release") {
+						cooling = true;
+						state("released", null);
+					}
+					if (packet.type !== "take") return;
+					takes.push(packet.press);
+					if (cooling && !expired) {
+						socket.send(
+							JSON.stringify({
+								type: "takeCooldown",
+								press: packet.press,
+								retryAfter,
+							}),
+						);
+						// An ordered, visible acknowledgement that the client handled the cooldown.
+						socket.send(
+							JSON.stringify({
+								type: "chat",
+								call,
+								text: `cooldown ${++cooldowns}`,
+							}),
+						);
+					} else state("talking", call);
 				});
 			});
+			const now = new Date("2026-01-01T00:00:00Z");
+			await page.clock.install({ time: now });
+			await page.clock.pauseAt(new Date(now.getTime() + 1000));
 			await page.goto("/");
-			await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+			await page.getByLabel(s.call, { exact: true }).fill(call);
 			await page.getByRole("button", { name: s.join }).click();
 			await expect(page.locator("#room")).toBeVisible();
 			await page.keyboard.down("Space");
@@ -110,16 +145,37 @@ for (const releaseEarly of [false, true]) {
 			await page.keyboard.up("Space");
 			await expect(page.locator("#action")).toHaveText(s.hold);
 			await page.keyboard.down("Space");
-			await expect.poll(() => cooldowns, { intervals: [10] }).toBe(1);
+			const log = page.getByRole("log");
+			await expect(log).toContainText("cooldown 1");
+			const heldPress = takes.at(-1);
+			expect(typeof heldPress).toBe("number");
+			expect(heldPress).not.toBe(takes[0]);
+			const initialTakeCount = takes.length;
+			await page.clock.runFor(retryAfter - 1);
+			expect(takes).toHaveLength(initialTakeCount);
 			if (releaseEarly) {
 				await page.keyboard.up("Space");
-				await page.waitForTimeout(550);
-				expect(takes).toHaveLength(2);
+				expired = true;
+				await page.clock.runFor(retryAfter * 2);
+				await expect(page.locator("#action")).toHaveText(s.hold);
+				// A fresh press provides a socket round trip after the cancelled timer.
+				await page.keyboard.down("Space");
+				await expect(page.locator("#action")).toHaveText(s.release);
+				expect(takes.slice(initialTakeCount)).toEqual([expect.any(Number)]);
+				expect(takes.at(-1)).not.toBe(heldPress);
+				await page.keyboard.up("Space");
 				await expect(page.locator("#action")).toHaveText(s.hold);
 			} else {
+				// A retry may still receive a cooldown; the original test assumed exactly one.
+				await page.clock.runFor(1);
+				await expect(log).toContainText("cooldown 2");
+				await expect(page.locator("#action")).toHaveText(s.hold);
+				expired = true;
+				await page.clock.runFor(retryAfter);
 				await expect(page.locator("#action")).toHaveText(s.release);
-				expect(takes).toHaveLength(3);
-				expect(takes[2]).toBe(takes[1]);
+				const retries = takes.slice(initialTakeCount);
+				expect(retries.length).toBeGreaterThan(0);
+				expect(retries.every((press) => press === heldPress)).toBe(true);
 				await page.keyboard.up("Space");
 				await expect(page.locator("#action")).toHaveText(s.hold);
 			}
