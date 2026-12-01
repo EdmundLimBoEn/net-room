@@ -13,22 +13,45 @@ type SocketData = {
 type Peer = ServerWebSocket<SocketData>;
 const CHAT_INTERVAL_MS = 250;
 const TAKE_INTERVAL_MS = 500;
+const MEMBERSHIP_INTERVAL_MS = 250;
 
 export function startServer(
 	port = Number(process.env.PORT ?? 8796),
-	{ maxSockets = 64, joinTimeoutMs = 5000 } = {},
+	{
+		maxSockets = 64,
+		joinTimeoutMs = 5000,
+		membershipIntervalMs = MEMBERSHIP_INTERVAL_MS,
+	} = {},
 ) {
 	let admitted = 0;
 	const peers = new Map<string, Peer>();
 	const audioRelay = new AudioRelay();
+	let membershipTimer: ReturnType<typeof setTimeout> | undefined;
+	let pendingMembership: { event: string; call: string };
+	const stateMessage = (event: string, call: string) =>
+		JSON.stringify({ type: "state", ...room.snapshot(), event, call });
 	const room = new Room(seconds * 1000, (event, call) => {
-		const message = JSON.stringify({
-			type: "state",
-			...room.snapshot(),
-			event,
-			call,
-		});
-		for (const peer of peers.values()) peer.send(message);
+		if (event !== "joined" && event !== "left") {
+			const message = stateMessage(event, call);
+			for (const peer of peers.values()) peer.send(message);
+			return;
+		}
+		if (event === "joined") peers.get(call)?.send(stateMessage(event, call));
+		if (peers.size === 0) {
+			clearTimeout(membershipTimer);
+			membershipTimer = undefined;
+			return;
+		}
+		pendingMembership = { event, call };
+		// Keep a fixed window so continuous churn cannot postpone roster updates.
+		membershipTimer ??= setTimeout(() => {
+			membershipTimer = undefined;
+			const { event, call } = pendingMembership;
+			const message = stateMessage(event, call);
+			for (const [id, peer] of peers) {
+				if (event !== "joined" || id !== call) peer.send(message);
+			}
+		}, membershipIntervalMs).unref();
 	});
 	const assets = new Set([
 		"/index.html",
