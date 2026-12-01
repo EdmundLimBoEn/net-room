@@ -109,9 +109,10 @@ function log(line: string) {
 	});
 	item.append(time, line);
 	const list = el("log");
+	const atBottom = list.scrollHeight - list.clientHeight - list.scrollTop <= 1;
 	list.append(item);
 	if (list.children.length > 80) list.firstElementChild?.remove();
-	list.scrollTop = list.scrollHeight;
+	if (atBottom) list.scrollTop = list.scrollHeight;
 }
 function play(data: ArrayBuffer) {
 	const audio = attempt?.audio;
