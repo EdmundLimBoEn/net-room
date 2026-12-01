@@ -68,6 +68,7 @@ function down() {
 function reset(error = "") {
 	const old = attempt;
 	attempt = undefined;
+	message.value = "";
 	submittedChat = undefined;
 	old?.ws?.close();
 	for (const track of old?.mic?.getTracks() ?? []) track.stop();

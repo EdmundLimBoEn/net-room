@@ -164,6 +164,25 @@ test("chat echo preserves text edited after submission", async ({ page }) => {
 	await expect(draft).toHaveValue("next draft");
 });
 
+test("leaving clears an unsent chat draft before another operator joins", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const call = page.getByLabel(s.call, { exact: true });
+	const draft = page.getByLabel(s.chat);
+	await call.fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#identity")).toHaveText("K0EDL");
+	await draft.fill("unsent draft");
+	await expect(draft).toHaveValue("unsent draft");
+	await page.getByRole("button", { name: s.leave }).click();
+	await expect(page.locator("#login")).toBeVisible();
+	await call.fill("9V1SST");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#identity")).toHaveText("9V1SST");
+	await expect(draft).toHaveValue("");
+});
+
 test("a late microphone grant cannot take over a newer join", async ({
 	page,
 }) => {
