@@ -5,7 +5,7 @@
 	"scripts": {
 		"build": "bun build web/app.ts web/capture.js --outdir dist && cp web/index.html web/style.css dist/",
 		"lint": "biome lint src web scripts tests",
-		"test:unit": "bun test tests/room.test.ts tests/audio-relay.test.ts tests/socket.test.ts tests/capture.test.js",
+		"test:unit": "bun test tests/room.test.ts tests/audio-relay.test.ts tests/socket.test.ts tests/capture.test.js tests/smoke.test.js",
 		"test:e2e": "playwright test",
 		"start": "bun src/server.ts"
 	},
