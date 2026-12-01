@@ -90,6 +90,7 @@ function reset(error = "") {
 	el("login").hidden = false;
 	el("cancel").hidden = true;
 	join.disabled = false;
+	callInput.readOnly = false;
 	join.textContent = s.join;
 	el("error").textContent = error;
 }
@@ -224,6 +225,7 @@ el("entry").onsubmit = async (event) => {
 	if (join.disabled) return;
 	call = callInput.value.trim().toUpperCase();
 	join.disabled = true;
+	callInput.readOnly = true;
 	el("cancel").hidden = false;
 	join.textContent = s.connecting;
 	el("error").textContent = "";

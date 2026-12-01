@@ -580,32 +580,49 @@ test("a late microphone grant cannot take over a newer join", async ({
 		};
 	});
 	const sockets: import("@playwright/test").WebSocket[] = [];
-	page.on("websocket", (socket) => sockets.push(socket));
+	const joins: string[] = [];
+	page.on("websocket", (socket) => {
+		sockets.push(socket);
+		socket.on("framesent", ({ payload }) => {
+			if (typeof payload !== "string") return;
+			const frame = JSON.parse(payload);
+			if (frame.type === "join") joins.push(frame.call);
+		});
+	});
 	await page.goto("/");
-	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	const callField = page.getByLabel(s.call, { exact: true });
+	await callField.fill("K1ABC");
 	await page.getByRole("button", { name: s.join }).click();
 	await expect(page.locator("body")).toHaveAttribute(
 		"data-permission-pending",
 		"yes",
 	);
 
+	await expect(callField).not.toBeEditable();
+	await callField.press("ControlOrMeta+a");
+	await callField.pressSequentially("W2XYZ");
+	await expect(callField).toHaveValue("K1ABC");
+
 	await page.getByRole("button", { name: s.cancel }).click();
 	await expect(page.getByRole("button", { name: s.cancel })).toBeHidden();
 	await expect(page.getByRole("button", { name: s.join })).toBeEnabled();
-	await page.getByLabel(s.call, { exact: true }).fill("9V1SST");
+	await expect(callField).toBeEditable();
+	await callField.fill("W2XYZ");
 	await page.getByRole("button", { name: s.join }).click();
 	await expect(page.locator("#room")).toBeVisible();
-	await expect(page.locator("#identity")).toHaveText("9V1SST");
+	await expect(page.locator("#identity")).toHaveText("W2XYZ");
 	expect(sockets).toHaveLength(1);
+	expect(joins).toEqual(["W2XYZ"]);
 
 	await page.evaluate(() => window.dispatchEvent(new Event("grant-first-mic")));
 	await expect(page.locator("body")).toHaveAttribute("data-stopped-1", "ended");
-	await expect(page.locator("#identity")).toHaveText("9V1SST");
+	await expect(page.locator("#identity")).toHaveText("W2XYZ");
 	await page.keyboard.down("Space");
 	await expect(page.locator("#action")).toHaveText(s.release);
 	await page.keyboard.up("Space");
 	await expect(page.locator("#action")).toHaveText(s.hold);
 	expect(sockets).toHaveLength(1);
+	expect(joins).toEqual(["W2XYZ"]);
 
 	await page.getByRole("button", { name: s.leave }).click();
 	await expect(page.locator("#login")).toBeVisible();
