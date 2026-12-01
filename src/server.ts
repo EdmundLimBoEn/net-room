@@ -8,12 +8,17 @@ type SocketData = {
 	call: string;
 	nextChat: number;
 	nextTake: number;
+	joinTimer?: ReturnType<typeof setTimeout>;
 };
 type Peer = ServerWebSocket<SocketData>;
 const CHAT_INTERVAL_MS = 250;
 const TAKE_INTERVAL_MS = 500;
 
-export function startServer(port = Number(process.env.PORT ?? 8796)) {
+export function startServer(
+	port = Number(process.env.PORT ?? 8796),
+	{ maxSockets = 64, joinTimeoutMs = 5000 } = {},
+) {
+	let admitted = 0;
 	const peers = new Map<string, Peer>();
 	const audioRelay = new AudioRelay();
 	const room = new Room(seconds * 1000, (event, call) => {
@@ -39,11 +44,19 @@ export function startServer(port = Number(process.env.PORT ?? 8796)) {
 				const origin = req.headers.get("origin");
 				if (origin && new URL(origin).host !== req.headers.get("host"))
 					return new Response(null, { status: 403 });
-				if (
-					server.upgrade(req, { data: { call: "", nextChat: 0, nextTake: 0 } })
-				)
-					return;
-				return new Response(null, { status: 426 });
+				if (admitted >= maxSockets)
+					return new Response(null, { status: 503 });
+				admitted++;
+				let upgraded = false;
+				try {
+					upgraded = server.upgrade(req, {
+						data: { call: "", nextChat: 0, nextTake: 0 },
+					});
+					if (upgraded) return;
+					return new Response(null, { status: 426 });
+				} finally {
+					if (!upgraded) admitted--;
+				}
 			}
 			if (url.pathname === "/health") return new Response("ok");
 			const path = url.pathname === "/" ? "/index.html" : url.pathname;
@@ -58,6 +71,9 @@ export function startServer(port = Number(process.env.PORT ?? 8796)) {
 			maxPayloadLength: 4096,
 			backpressureLimit: 65536,
 			closeOnBackpressureLimit: true,
+			open(peer) {
+				peer.data.joinTimer = setTimeout(() => peer.terminate(), joinTimeoutMs);
+			},
 			message(peer, data) {
 				const call = peer.data.call;
 				if (typeof data !== "string") {
@@ -82,6 +98,7 @@ export function startServer(port = Number(process.env.PORT ?? 8796)) {
 						);
 						return;
 					}
+					clearTimeout(peer.data.joinTimer);
 					peer.data.call = id;
 					peers.set(id, peer);
 					room.join(id);
@@ -108,6 +125,8 @@ export function startServer(port = Number(process.env.PORT ?? 8796)) {
 				}
 			},
 			close(peer) {
+				clearTimeout(peer.data.joinTimer);
+				admitted--;
 				const call = peer.data.call;
 				if (peers.delete(call)) room.leave(call);
 			},
