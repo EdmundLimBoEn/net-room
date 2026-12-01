@@ -230,7 +230,7 @@ el("entry").onsubmit = async (event) => {
 		owner.mic = mic;
 		for (const track of mic.getAudioTracks()) {
 			track.onended = () => {
-				if (attempt === owner) reset(s.audioError);
+				if (attempt === owner) reset(s.micDisconnected);
 			};
 		}
 		gate(false);
