@@ -261,6 +261,9 @@ el("entry").onsubmit = async (event) => {
 		if (attempt !== owner) return;
 		const capture = new AudioWorkletNode(audio, "capture");
 		owner.capture = capture;
+		capture.addEventListener("processorerror", () => {
+			if (attempt === owner) reset(s.audioError);
+		});
 		audio.createMediaStreamSource(mic).connect(capture);
 		capture.connect(audio.destination);
 		capture.port.onmessage = ({ data }) => {
