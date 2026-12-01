@@ -526,7 +526,9 @@ test("microphone loss resets only the owning join attempt", async ({
 	await page.evaluate(() => window.dispatchEvent(new Event("end-mic-1")));
 	await expect(page.locator("#room")).toBeHidden();
 	await expect.poll(() => closed).toBe(1);
-	await expect(page.locator("#error")).toHaveText(s.audioError);
+	await expect(page.locator("#error")).toHaveText(
+		"Microphone disconnected. Reconnect it and join again.",
+	);
 	await page.keyboard.up("Space");
 
 	await join.click();

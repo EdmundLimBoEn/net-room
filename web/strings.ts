@@ -8,6 +8,7 @@ export const s = {
 	duplicate: "Call sign in use.",
 	offline: "Disconnected. Join again.",
 	audioError: "Allow microphone access and join again.",
+	micDisconnected: "Microphone disconnected. Reconnect it and join again.",
 	connecting: "Joining…",
 	idle: "Floor open",
 	now: "Now talking",
