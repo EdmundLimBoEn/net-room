@@ -25,7 +25,7 @@ async function eventually(predicate: () => boolean) {
 	expect(predicate()).toBe(true);
 }
 
-async function connect(call: string) {
+async function openSocket() {
 	const socket = new WebSocket(`ws://127.0.0.1:${server.port}/socket`);
 	sockets.push(socket);
 	const packets: Packet[] = [];
@@ -34,6 +34,11 @@ async function connect(call: string) {
 		socket.onopen = () => resolve();
 		socket.onerror = reject;
 	});
+	return { socket, packets };
+}
+
+async function connect(call: string) {
+	const { socket, packets } = await openSocket();
 	const send = (type: string, text?: string) =>
 		socket.send(JSON.stringify({ type, call, text }));
 	send("join");
@@ -111,4 +116,43 @@ test("disconnect frees the floor during the acquisition cooldown", async () => {
 		listener.packets.some((p) => p.event === "talking" && p.talker === "K0EDL"),
 	);
 	listener.send("release");
+});
+
+function restartWithLimits(maxSockets: number, joinTimeoutMs = 5000) {
+	server.stop(true);
+	server = startServer(0, { maxSockets, joinTimeoutMs });
+}
+
+test("room socket cap includes joined and pending sockets", async () => {
+	restartWithLimits(2);
+	await connect("K0EDL");
+	await openSocket();
+	await expect(openSocket()).rejects.toBeDefined();
+});
+
+test("join deadline closes pending sockets and returns capacity", async () => {
+	restartWithLimits(2, 250);
+	const joined = await connect("K0EDL");
+	const pending = await openSocket();
+	await eventually(() => pending.socket.readyState === WebSocket.CLOSED);
+	expect(joined.socket.readyState).toBe(WebSocket.OPEN);
+	await connect("9V1SST");
+});
+
+test("rejected upgrades return socket capacity", async () => {
+	restartWithLimits(1);
+	const url = `http://127.0.0.1:${server.port}/socket`;
+	expect((await fetch(url)).status).toBe(426);
+	await connect("K0EDL");
+});
+
+test("pending and joined disconnects return socket capacity", async () => {
+	restartWithLimits(1);
+	const pending = await openSocket();
+	pending.socket.close();
+	await eventually(() => pending.socket.readyState === WebSocket.CLOSED);
+	const joined = await connect("K0EDL");
+	joined.socket.close();
+	await eventually(() => joined.socket.readyState === WebSocket.CLOSED);
+	await connect("K0EDL");
 });
