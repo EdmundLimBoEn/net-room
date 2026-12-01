@@ -21,7 +21,7 @@ export class Room {
 		return {
 			members: [...this.members],
 			talker: this.talker,
-			remaining: Math.max(0, this.deadline - Date.now()),
+			remaining: Math.max(0, this.deadline - performance.now()),
 			limit: this.limitMs,
 		};
 	}
@@ -34,13 +34,13 @@ export class Room {
 	take(call: string) {
 		if (!this.members.has(call) || this.talker) return false;
 		this.talker = call;
-		this.deadline = Date.now() + this.limitMs;
+		this.deadline = performance.now() + this.limitMs;
 		this.timer = setTimeout(() => this.release(call, "timedOut"), this.limitMs);
 		this.changed("talking", call);
 		return true;
 	}
 	owns(call: string) {
-		return this.talker === call && Date.now() < this.deadline;
+		return this.talker === call && performance.now() < this.deadline;
 	}
 	release(call: string, event = "released") {
 		if (this.talker !== call) return;
