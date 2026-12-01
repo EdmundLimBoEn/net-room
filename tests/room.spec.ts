@@ -75,3 +75,51 @@ for (const [name, width, height] of [
 		}
 	});
 }
+
+for (const releaseEarly of [false, true]) {
+	test(
+		releaseEarly
+			? "releasing before cooldown expiry cancels the retry"
+			: "holding through cooldown expiry acquires the floor",
+		async ({ page }) => {
+			const takes: number[] = [];
+			let cooldowns = 0;
+			page.on("websocket", (socket) => {
+				socket.on("framesent", ({ payload }) => {
+					if (typeof payload !== "string") return;
+					const packet = JSON.parse(payload);
+					if (packet.type === "take") takes.push(packet.press);
+				});
+				socket.on("framereceived", ({ payload }) => {
+					if (
+						typeof payload === "string" &&
+						JSON.parse(payload).type === "takeCooldown"
+					)
+						cooldowns++;
+				});
+			});
+			await page.goto("/");
+			await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+			await page.getByRole("button", { name: s.join }).click();
+			await expect(page.locator("#room")).toBeVisible();
+			await page.keyboard.down("Space");
+			await expect(page.locator("#action")).toHaveText(s.release);
+			await page.keyboard.up("Space");
+			await expect(page.locator("#action")).toHaveText(s.hold);
+			await page.keyboard.down("Space");
+			await expect.poll(() => cooldowns, { intervals: [10] }).toBe(1);
+			if (releaseEarly) {
+				await page.keyboard.up("Space");
+				await page.waitForTimeout(550);
+				expect(takes).toHaveLength(2);
+				await expect(page.locator("#action")).toHaveText(s.hold);
+			} else {
+				await expect(page.locator("#action")).toHaveText(s.release);
+				expect(takes).toHaveLength(3);
+				expect(takes[2]).toBe(takes[1]);
+				await page.keyboard.up("Space");
+				await expect(page.locator("#action")).toHaveText(s.hold);
+			}
+		},
+	);
+}
