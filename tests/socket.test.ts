@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { startServer } from "../src/server";
+
+type Packet = {
+	type: string;
+	call: string;
+	event?: string;
+	talker?: string | null;
+	text?: string;
+};
+let server: ReturnType<typeof startServer>;
+const sockets: WebSocket[] = [];
+
+beforeEach(() => {
+	server = startServer(0);
+});
+afterEach(() => {
+	for (const socket of sockets.splice(0)) socket.close();
+	server.stop(true);
+});
+
+async function eventually(predicate: () => boolean) {
+	const deadline = performance.now() + 2000;
+	while (!predicate() && performance.now() < deadline) await Bun.sleep(5);
+	expect(predicate()).toBe(true);
+}
+
+async function connect(call: string) {
+	const socket = new WebSocket(`ws://127.0.0.1:${server.port}/socket`);
+	sockets.push(socket);
+	const packets: Packet[] = [];
+	socket.onmessage = (event) => packets.push(JSON.parse(event.data));
+	await new Promise<void>((resolve, reject) => {
+		socket.onopen = () => resolve();
+		socket.onerror = reject;
+	});
+	const send = (type: string, text?: string) =>
+		socket.send(JSON.stringify({ type, call, text }));
+	send("join");
+	await eventually(() =>
+		packets.some((p) => p.event === "joined" && p.call === call),
+	);
+	return { socket, packets, send };
+}
+
+test("rapid chat is limited per socket independently of floor acquisition", async () => {
+	const listener = await connect("K0EDL");
+	const sender = await connect("9V1SST");
+	sender.send("chat", "first");
+	sender.send("chat", "second");
+	sender.send("take");
+	await eventually(() => listener.packets.some((p) => p.event === "talking"));
+	expect(
+		listener.packets.filter((p) => p.type === "chat").map((p) => p.text),
+	).toEqual(["first"]);
+	listener.send("chat", "reply");
+	await eventually(() => sender.packets.some((p) => p.text === "reply"));
+	sender.send("release");
+	await Bun.sleep(260);
+	sender.send("chat", "later");
+	await eventually(() => listener.packets.some((p) => p.text === "later"));
+});
+
+test("rapid floor acquisition is limited and the owner can still release", async () => {
+	const listener = await connect("K0EDL");
+	const sender = await connect("9V1SST");
+	sender.send("take");
+	sender.send("take");
+	sender.send("release");
+	sender.send("take");
+	sender.send("chat", "done");
+	await eventually(() => listener.packets.some((p) => p.text === "done"));
+	expect(
+		listener.packets
+			.filter((p) => p.event === "talking" || p.event === "released")
+			.map((p) => [p.event, p.talker]),
+	).toEqual([
+		["talking", "9V1SST"],
+		["released", null],
+	]);
+	listener.send("take");
+	await eventually(() =>
+		sender.packets.some((p) => p.event === "talking" && p.talker === "K0EDL"),
+	);
+	listener.send("release");
+	await eventually(() =>
+		sender.packets.some((p) => p.event === "released" && p.call === "K0EDL"),
+	);
+	await Bun.sleep(510);
+	sender.send("take");
+	await eventually(
+		() =>
+			listener.packets.filter(
+				(p) => p.event === "talking" && p.talker === "9V1SST",
+			).length === 2,
+	);
+	sender.send("release");
+});
+
+test("disconnect frees the floor during the acquisition cooldown", async () => {
+	const listener = await connect("K0EDL");
+	const sender = await connect("9V1SST");
+	sender.send("take");
+	await eventually(() => listener.packets.some((p) => p.event === "talking"));
+	sender.socket.close();
+	await eventually(() =>
+		listener.packets.some((p) => p.event === "left" && p.talker === null),
+	);
+	listener.send("take");
+	await eventually(() =>
+		listener.packets.some((p) => p.event === "talking" && p.talker === "K0EDL"),
+	);
+	listener.send("release");
+});
