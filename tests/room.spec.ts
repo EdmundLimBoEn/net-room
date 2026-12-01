@@ -589,7 +589,9 @@ test("a late microphone grant cannot take over a newer join", async ({
 		"yes",
 	);
 
-	await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+	await page.getByRole("button", { name: s.cancel }).click();
+	await expect(page.getByRole("button", { name: s.cancel })).toBeHidden();
+	await expect(page.getByRole("button", { name: s.join })).toBeEnabled();
 	await page.getByLabel(s.call, { exact: true }).fill("9V1SST");
 	await page.getByRole("button", { name: s.join }).click();
 	await expect(page.locator("#room")).toBeVisible();

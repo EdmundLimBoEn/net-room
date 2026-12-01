@@ -105,7 +105,8 @@ time,
 small {
 	color: var(--dim);
 }
-#leave {
+#leave,
+#cancel {
 	background: transparent;
 	color: var(--dim);
 	border: 1px solid var(--line);

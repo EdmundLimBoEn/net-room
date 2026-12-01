@@ -3,6 +3,7 @@ export const s = {
 	signIn: "Sign in",
 	call: "Call sign",
 	join: "Join room",
+	cancel: "Cancel",
 	leave: "Leave room",
 	invalid: "Check your call sign.",
 	duplicate: "Call sign in use.",
