@@ -234,9 +234,15 @@ el("entry").onsubmit = async (event) => {
 		audio.onstatechange = () => {
 			if (attempt === owner) el("resume").hidden = audio.state === "running";
 		};
-		const mic = await navigator.mediaDevices.getUserMedia({
-			audio: { channelCount: 1, echoCancellation: true },
-		});
+		let mic: MediaStream;
+		try {
+			mic = await navigator.mediaDevices.getUserMedia({
+				audio: { channelCount: 1, echoCancellation: true },
+			});
+		} catch {
+			if (attempt === owner) reset(s.micPermissionError);
+			return;
+		}
 		if (attempt !== owner) {
 			for (const track of mic.getTracks()) track.stop();
 			return;
