@@ -1,9 +1,9 @@
-FROM oven/bun:1.3.14-alpine AS build
+FROM oven/bun:1.4.5-alpine AS build
 WORKDIR /app
 COPY package.json ./
 COPY web web
 RUN bun run build
-FROM oven/bun:1.3.14-alpine
+FROM oven/bun:1.4.5-alpine
 WORKDIR /app
 COPY --from=build /app/dist dist
 COPY src src
