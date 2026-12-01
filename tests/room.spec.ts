@@ -123,3 +123,43 @@ for (const releaseEarly of [false, true]) {
 		},
 	);
 }
+
+test("two rapid chat submissions retain the rejected draft", async ({ page }) => {
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#room")).toBeVisible();
+	const draft = page.getByLabel(s.chat);
+	const log = page.getByRole("log");
+	await draft.evaluate((input: HTMLInputElement) => {
+		// Submit both drafts in one browser task, before the first echo arrives.
+		for (const text of ["first", "second"]) {
+			input.value = text;
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+			input.form?.requestSubmit();
+		}
+	});
+	await expect(log).toContainText("K0EDL · first");
+	await page.waitForTimeout(260);
+	await expect(log).not.toContainText("K0EDL · second");
+	await expect(draft).toHaveValue("second");
+	await draft.press("Enter");
+	await expect(log).toContainText("K0EDL · second");
+	await expect(draft).toHaveValue("");
+});
+
+test("chat echo preserves text edited after submission", async ({ page }) => {
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#room")).toBeVisible();
+	const draft = page.getByLabel(s.chat);
+	await draft.evaluate((input: HTMLInputElement) => {
+		input.value = "  accepted  ";
+		input.form?.requestSubmit();
+		input.value = "next draft";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await expect(page.getByRole("log")).toContainText("K0EDL · accepted");
+	await expect(draft).toHaveValue("next draft");
+});

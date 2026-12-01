@@ -21,6 +21,10 @@ document.title = s.title;
 const message = el<HTMLInputElement>("message");
 message.placeholder = s.chat;
 message.setAttribute("aria-label", s.chat);
+let submittedChat: string | undefined;
+message.oninput = () => {
+	submittedChat = undefined;
+};
 let ws: WebSocket | undefined,
 	audio: AudioContext | undefined,
 	mic: MediaStream | undefined,
@@ -60,6 +64,7 @@ function down() {
 function reset(error = "") {
 	const old = ws;
 	ws = undefined;
+	submittedChat = undefined;
 	old?.close();
 	for (const track of mic?.getTracks() ?? []) track.stop();
 	if (audio) {
@@ -139,6 +144,15 @@ function connect() {
 		}
 		if (m.type === "chat") {
 			log(`${m.call} · ${m.text}`);
+			if (
+				m.call === call &&
+				submittedChat !== undefined &&
+				message.value === submittedChat &&
+				m.text === submittedChat.trim().slice(0, 240)
+			) {
+				message.value = "";
+				submittedChat = undefined;
+			}
 			return;
 		}
 		if (m.type === "takeCooldown") {
@@ -244,6 +258,7 @@ document.onvisibilitychange = () => {
 window.onpagehide = () => reset();
 el("chat").onsubmit = (e) => {
 	e.preventDefault();
-	send("chat", { text: message.value });
-	message.value = "";
+	if (ws?.readyState !== WebSocket.OPEN || !message.value.trim()) return;
+	submittedChat = message.value;
+	send("chat", { text: submittedChat });
 };
