@@ -25,10 +25,13 @@ let submittedChat: string | undefined;
 message.oninput = () => {
 	submittedChat = undefined;
 };
-let ws: WebSocket | undefined,
-	audio: AudioContext | undefined,
-	mic: MediaStream | undefined,
-	capture: AudioWorkletNode | undefined;
+type JoinAttempt = {
+	audio: AudioContext;
+	mic?: MediaStream;
+	capture?: AudioWorkletNode;
+	ws?: WebSocket;
+};
+let attempt: JoinAttempt | undefined;
 let call = "",
 	talker: string | null = null,
 	held = false,
@@ -37,12 +40,13 @@ let call = "",
 	limit = 180000,
 	nextAudio = 0;
 function send(type: string, extra = {}) {
+	const ws = attempt?.ws;
 	if (ws?.readyState === WebSocket.OPEN)
 		ws.send(JSON.stringify({ type, ...extra }));
 }
 function gate(on: boolean) {
-	for (const track of mic?.getAudioTracks() ?? []) track.enabled = on;
-	capture?.port.postMessage(on);
+	for (const track of attempt?.mic?.getAudioTracks() ?? []) track.enabled = on;
+	attempt?.capture?.port.postMessage(on);
 }
 let retry: ReturnType<typeof setTimeout> | undefined;
 function cancelRetry() {
@@ -62,18 +66,16 @@ function down() {
 	send("take", { press: ++press });
 }
 function reset(error = "") {
-	const old = ws;
-	ws = undefined;
+	const old = attempt;
+	attempt = undefined;
 	submittedChat = undefined;
-	old?.close();
-	for (const track of mic?.getTracks() ?? []) track.stop();
-	if (audio) {
-		audio.onstatechange = null;
-		void audio.close();
+	old?.ws?.close();
+	for (const track of old?.mic?.getTracks() ?? []) track.stop();
+	if (old) {
+		if (old.capture) old.capture.port.onmessage = null;
+		old.audio.onstatechange = null;
+		void old.audio.close();
 	}
-	audio = undefined;
-	mic = undefined;
-	capture = undefined;
 	held = false;
 	cancelRetry();
 	talker = null;
@@ -108,6 +110,7 @@ function log(line: string) {
 	list.scrollTop = list.scrollHeight;
 }
 function play(data: ArrayBuffer) {
+	const audio = attempt?.audio;
 	if (!audio || audio.state !== "running" || data.byteLength !== 640) return;
 	const samples = new Int16Array(data);
 	const buffer = audio.createBuffer(1, samples.length, 16000);
@@ -121,18 +124,20 @@ function play(data: ArrayBuffer) {
 	source.start(nextAudio);
 	nextAudio += buffer.duration;
 }
-function connect() {
+function connect(owner: JoinAttempt) {
 	const sock = new WebSocket(
 		new URL("/socket", location.href.replace(/^http/, "ws")),
 	);
-	ws = sock;
+	owner.ws = sock;
 	sock.binaryType = "arraybuffer";
-	sock.onopen = () => send("join", { call });
+	sock.onopen = () => {
+		if (attempt === owner) send("join", { call });
+	};
 	sock.onclose = () => {
-		if (ws === sock) reset(s.offline);
+		if (attempt === owner) reset(s.offline);
 	};
 	sock.onmessage = ({ data }) => {
-		if (ws !== sock) return;
+		if (attempt !== owner) return;
 		if (data instanceof ArrayBuffer) {
 			play(data);
 			return;
@@ -159,6 +164,7 @@ function connect() {
 			if (!held || talker || m.press !== press) return;
 			cancelRetry();
 			retry = setTimeout(() => {
+				if (attempt !== owner) return;
 				retry = undefined;
 				if (held && !talker && m.press === press) send("take", { press });
 			}, m.retryAfter);
@@ -198,21 +204,34 @@ el("entry").onsubmit = async (event) => {
 	join.disabled = true;
 	join.textContent = s.connecting;
 	el("error").textContent = "";
+	let started: JoinAttempt | undefined;
 	try {
-		audio = new AudioContext();
+		const audio = new AudioContext();
+		const owner: JoinAttempt = { audio };
+		started = attempt = owner;
 		await audio.resume();
+		if (attempt !== owner) return;
 		audio.onstatechange = () => {
-			el("resume").hidden = audio?.state === "running";
+			if (attempt === owner) el("resume").hidden = audio.state === "running";
 		};
-		mic = await navigator.mediaDevices.getUserMedia({
+		const mic = await navigator.mediaDevices.getUserMedia({
 			audio: { channelCount: 1, echoCancellation: true },
 		});
+		if (attempt !== owner) {
+			for (const track of mic.getTracks()) track.stop();
+			return;
+		}
+		owner.mic = mic;
 		gate(false);
 		await audio.audioWorklet.addModule("/capture.js");
-		capture = new AudioWorkletNode(audio, "capture");
+		if (attempt !== owner) return;
+		const capture = new AudioWorkletNode(audio, "capture");
+		owner.capture = capture;
 		audio.createMediaStreamSource(mic).connect(capture);
 		capture.connect(audio.destination);
 		capture.port.onmessage = ({ data }) => {
+			if (attempt !== owner) return;
+			const ws = owner.ws;
 			if (
 				held &&
 				talker === call &&
@@ -221,12 +240,12 @@ el("entry").onsubmit = async (event) => {
 			)
 				ws.send(data);
 		};
-		connect();
+		connect(owner);
 	} catch {
-		reset(s.audioError);
+		if (attempt === started) reset(s.audioError);
 	}
 };
-el("resume").onclick = () => void audio?.resume();
+el("resume").onclick = () => void attempt?.audio.resume();
 el("leave").onclick = () => reset();
 ptt.onpointerdown = (e) => {
 	if (e.button !== 0 || !e.isPrimary) return;
@@ -258,7 +277,8 @@ document.onvisibilitychange = () => {
 window.onpagehide = () => reset();
 el("chat").onsubmit = (e) => {
 	e.preventDefault();
-	if (ws?.readyState !== WebSocket.OPEN || !message.value.trim()) return;
+	if (attempt?.ws?.readyState !== WebSocket.OPEN || !message.value.trim())
+		return;
 	submittedChat = message.value;
 	send("chat", { text: submittedChat });
 };

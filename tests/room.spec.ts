@@ -163,3 +163,65 @@ test("chat echo preserves text edited after submission", async ({ page }) => {
 	await expect(page.getByRole("log")).toContainText("K0EDL · accepted");
 	await expect(draft).toHaveValue("next draft");
 });
+
+test("a late microphone grant cannot take over a newer join", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		const getUserMedia = navigator.mediaDevices.getUserMedia.bind(
+			navigator.mediaDevices,
+		);
+		let requests = 0;
+		navigator.mediaDevices.getUserMedia = async (constraints) => {
+			const request = ++requests;
+			if (request === 1) {
+				document.body.dataset.permissionPending = "yes";
+				await new Promise<void>((resolve) => {
+					window.addEventListener("grant-first-mic", () => resolve(), {
+						once: true,
+					});
+				});
+			}
+			const stream = await getUserMedia(constraints);
+			const track = stream.getAudioTracks()[0];
+			const stop = track.stop.bind(track);
+			track.stop = () => {
+				stop();
+				document.body.setAttribute(`data-stopped-${request}`, track.readyState);
+			};
+			return stream;
+		};
+	});
+	const sockets: import("@playwright/test").WebSocket[] = [];
+	page.on("websocket", (socket) => sockets.push(socket));
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("body")).toHaveAttribute(
+		"data-permission-pending",
+		"yes",
+	);
+
+	await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+	await page.getByLabel(s.call, { exact: true }).fill("9V1SST");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#room")).toBeVisible();
+	await expect(page.locator("#identity")).toHaveText("9V1SST");
+	expect(sockets).toHaveLength(1);
+
+	await page.evaluate(() => window.dispatchEvent(new Event("grant-first-mic")));
+	await expect(page.locator("body")).toHaveAttribute("data-stopped-1", "ended");
+	await expect(page.locator("#identity")).toHaveText("9V1SST");
+	await page.keyboard.down("Space");
+	await expect(page.locator("#action")).toHaveText(s.release);
+	await page.keyboard.up("Space");
+	await expect(page.locator("#action")).toHaveText(s.hold);
+	expect(sockets).toHaveLength(1);
+
+	await page.getByRole("button", { name: s.leave }).click();
+	await expect(page.locator("#login")).toBeVisible();
+	await expect(page.locator("body")).toHaveAttribute("data-stopped-2", "ended");
+	await expect
+		.poll(() => sockets.every((socket) => socket.isClosed()))
+		.toBe(true);
+});
