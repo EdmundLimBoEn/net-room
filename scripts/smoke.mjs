@@ -6,6 +6,9 @@ assert.ok(["http:", "https:"].includes(target.protocol));
 const endpoint = new URL("/socket", target);
 endpoint.protocol = target.protocol === "https:" ? "wss:" : "ws:";
 const sockets = [];
+const expectedCloses = new Set();
+const failure = Promise.withResolvers();
+let unexpectedClose;
 const deadline = setTimeout(() => {
 	console.error("Smoke timed out");
 	process.exit(1);
@@ -16,36 +19,42 @@ async function client(call) {
 	socket.binaryType = "arraybuffer";
 	const inbox = [];
 	let notify;
-	let closed;
 	socket.onmessage = ({ data }) => {
 		inbox.push(
 			typeof data === "string" ? JSON.parse(data) : new Uint8Array(data),
 		);
 		notify?.();
 	};
-	await new Promise((resolve, reject) => {
-		socket.onclose = ({ code }) => {
-			closed = Error(`Station ${call} socket closed (code ${code})`);
-			notify?.();
-			reject(closed);
-		};
-		socket.onopen = resolve;
-		socket.onerror = () => reject(Error("Connection failed"));
-	});
+	socket.onclose = ({ code }) => {
+		if (!expectedCloses.has(socket) && !unexpectedClose) {
+			unexpectedClose = Error(`Station ${call} socket closed (code ${code})`);
+			failure.reject(unexpectedClose);
+		}
+	};
+	await Promise.race([
+		failure.promise,
+		new Promise((resolve, reject) => {
+			socket.onopen = resolve;
+			socket.onerror = () => reject(Error("Connection failed"));
+		}),
+	]);
 	function send(type, extra = {}) {
 		socket.send(JSON.stringify({ type, ...extra }));
 	}
 	async function until(matches) {
 		for (;;) {
+			if (unexpectedClose) throw unexpectedClose;
 			while (inbox.length) {
 				const m = inbox.shift();
 				if (m.type === "error") throw Error(m.code);
 				if (matches(m)) return m;
 			}
-			if (closed) throw closed;
-			await new Promise((resolve) => {
-				notify = resolve;
-			});
+			await Promise.race([
+				failure.promise,
+				new Promise((resolve) => {
+					notify = resolve;
+				}),
+			]);
 		}
 	}
 	send("join", { call });
@@ -74,6 +83,7 @@ try {
 	const frame = new Uint8Array(640).fill(17);
 	a.socket.send(frame);
 	assert.deepEqual(await b.until((m) => m instanceof Uint8Array), frame);
+	expectedCloses.add(a.socket);
 	a.socket.close();
 	await b.until(
 		(m) => m.type === "state" && !m.talker && !m.members.includes(first),
@@ -83,5 +93,8 @@ try {
 	);
 } finally {
 	clearTimeout(deadline);
-	for (const socket of sockets) socket.close();
+	for (const socket of sockets) {
+		expectedCloses.add(socket);
+		socket.close();
+	}
 }
