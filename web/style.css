@@ -212,7 +212,7 @@ time {
 	.dial {
 		height: 136px;
 	}
-	#hint {
+	#hint.keyboard-shortcut {
 		display: none;
 	}
 	#identity {
