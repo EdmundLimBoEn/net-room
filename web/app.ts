@@ -65,10 +65,21 @@ function up(input?: HoldInput) {
 	gate(false);
 	send("release");
 }
+function micAvailable(owner: JoinAttempt | undefined) {
+	return owner?.mic?.getAudioTracks().every((track) => !track.muted);
+}
+function renderPtt() {
+	const own = talker === call;
+	const available = micAvailable(attempt);
+	ptt.disabled = !available || Boolean(talker && !own);
+	el("hint").textContent = available ? s.space : s.micUnavailable;
+	ptt.dataset.state = own ? "own" : "listen";
+	el("action").textContent = own ? s.release : talker ? s.locked : s.hold;
+}
 function canTransmit(owner: JoinAttempt | undefined) {
 	return (
 		owner?.audio.state === "running" &&
-		owner.mic?.getAudioTracks().every((track) => !track.muted)
+		micAvailable(owner)
 	);
 }
 function down(input: HoldInput) {
@@ -221,9 +232,7 @@ function connect(owner: JoinAttempt) {
 		limit = m.limit;
 		end = performance.now() + m.remaining;
 		el("status").textContent = talker ? `${s.now}: ${talker}` : s.idle;
-		ptt.disabled = Boolean(talker && !own);
-		ptt.dataset.state = own ? "own" : "listen";
-		el("action").textContent = own ? s.release : talker ? s.locked : s.hold;
+		renderPtt();
 		el("count").textContent = String(m.members.length);
 		el("roster").replaceChildren(
 			...m.members.map((id: string) => {
@@ -306,7 +315,12 @@ el("entry").onsubmit = async (event) => {
 		owner.mic = mic;
 		for (const track of mic.getAudioTracks()) {
 			track.onmute = () => {
-				if (attempt === owner) up();
+				if (attempt !== owner) return;
+				up();
+				renderPtt();
+			};
+			track.onunmute = () => {
+				if (attempt === owner) renderPtt();
 			};
 			track.onended = () => {
 				if (attempt === owner) reset(s.micDisconnected);
