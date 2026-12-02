@@ -189,6 +189,58 @@ for (const input of ["pointer", "Space"] as const) {
 	});
 }
 
+test("a second press takes the floor before the previous release is acknowledged", async ({
+	page,
+}) => {
+	const call = "K0EDL";
+	const floorMessages: string[] = [];
+	await page.routeWebSocket("**/socket", (socket) => {
+		const state = (event: string, talker: string | null) =>
+			socket.send(
+				JSON.stringify({
+					type: "state",
+					event,
+					call,
+					talker,
+					members: [call],
+					limit: 180000,
+					remaining: talker ? 180000 : 0,
+				}),
+			);
+		socket.onMessage((message) => {
+			if (typeof message !== "string") return;
+			const { type, press } = JSON.parse(message);
+			if (type === "join") state("joined", null);
+			if (type === "release") floorMessages.push(type);
+			if (type === "take") {
+				floorMessages.push(`take:${press}`);
+				if (press === 2) state("released", null);
+				state("talking", call);
+			}
+			if (type === "release" && floorMessages.length === 4)
+				state("released", null);
+		});
+	});
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill(call);
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#room")).toBeVisible();
+	const action = page.locator("#action");
+	await page.keyboard.down("Space");
+	await expect(action).toHaveText(s.release);
+	await page.keyboard.up("Space");
+	await expect.poll(() => floorMessages).toEqual(["take:1", "release"]);
+	await expect(action).toHaveText(s.release);
+
+	await page.keyboard.down("Space");
+	await expect.poll(() => floorMessages).toEqual(["take:1", "release", "take:2"]);
+	await expect(page.getByRole("log")).toContainText(`${call} ${s.released}`);
+	await expect(action).toHaveText(s.release);
+	await page.keyboard.up("Space");
+	await expect(action).toHaveText(s.hold);
+	expect(floorMessages).toEqual(["take:1", "release", "take:2", "release"]);
+});
+
 for (const releaseEarly of [false, true]) {
 	test(
 		releaseEarly

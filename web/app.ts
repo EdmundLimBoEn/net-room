@@ -84,7 +84,7 @@ function canTransmit(owner: JoinAttempt | undefined) {
 	);
 }
 function down(input: HoldInput) {
-	if (held || talker || el("room").hidden || !canTransmit(attempt))
+	if (held || (talker && talker !== call) || el("room").hidden || !canTransmit(attempt))
 		return;
 	held = input;
 	send("take", { press: ++press });
