@@ -603,25 +603,38 @@ test("missing microphone prompts the user to connect one", async ({
 	await expect(join).toBeEnabled();
 });
 
-test("microphone start failure gives device guidance and allows retry", async ({
-	page,
-}) => {
-	await page.addInitScript(() => {
-		navigator.mediaDevices.getUserMedia = async () => {
-			throw new DOMException("Could not start audio source", "NotReadableError");
-		};
+for (const name of ["NotReadableError", "AbortError"]) {
+	test(`microphone start failure (${name}) gives device guidance and allows retry`, async ({
+		page,
+	}) => {
+		await page.addInitScript((errorName) => {
+			const getUserMedia = navigator.mediaDevices.getUserMedia.bind(
+				navigator.mediaDevices,
+			);
+			let first = true;
+			navigator.mediaDevices.getUserMedia = async (constraints) => {
+				if (first) {
+					first = false;
+					throw new DOMException("Could not start audio source", errorName);
+				}
+				return getUserMedia(constraints);
+			};
+		}, name);
+		await page.goto("/");
+		const callField = page.getByLabel(s.call, { exact: true });
+		await callField.fill("K0EDL");
+		const join = page.getByRole("button", { name: s.join });
+		await join.click();
+		await expect(page.getByRole("alert")).toHaveText(
+			"Microphone could not start. Check the device or close other apps using it, then join again.",
+		);
+		await expect(callField).toBeEditable();
+		await expect(join).toBeEnabled();
+		await join.click();
+		await expect(page.locator("#identity")).toHaveText("K0EDL");
+		await expect(page.getByRole("alert")).toBeEmpty();
 	});
-	await page.goto("/");
-	const callField = page.getByLabel(s.call, { exact: true });
-	await callField.fill("K0EDL");
-	const join = page.getByRole("button", { name: s.join });
-	await join.click();
-	await expect(page.getByRole("alert")).toHaveText(
-		"Microphone could not start. Check the device or close other apps using it, then join again.",
-	);
-	await expect(callField).toBeEditable();
-	await expect(join).toBeEnabled();
-});
+}
 
 test("a late microphone grant cannot take over a newer join", async ({
 	page,

@@ -276,6 +276,7 @@ el("entry").onsubmit = async (event) => {
 						reset(s.micNotFound);
 						break;
 					case "NotReadableError":
+					case "AbortError":
 						reset(s.micStartError);
 						break;
 					default:
