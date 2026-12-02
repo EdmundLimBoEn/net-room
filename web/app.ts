@@ -277,6 +277,10 @@ el("entry").onsubmit = async (event) => {
 		el("error").textContent = s.invalid;
 		return;
 	}
+	if (!navigator.mediaDevices?.getUserMedia) {
+		el("error").textContent = s.micApiUnavailable;
+		return;
+	}
 	call = normalized;
 	join.disabled = true;
 	callInput.readOnly = true;

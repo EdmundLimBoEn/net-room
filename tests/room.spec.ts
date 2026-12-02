@@ -638,6 +638,27 @@ test("invalid call sign is rejected before accessing the microphone", async ({
 	expect(sockets).toBe(1);
 });
 
+test("unavailable microphone API gives secure-origin guidance", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(navigator, "mediaDevices", { value: undefined });
+	});
+	let sockets = 0;
+	page.on("websocket", () => sockets++);
+	await page.goto("/");
+	const callField = page.getByLabel(s.call, { exact: true });
+	await callField.fill("K0EDL");
+	const join = page.getByRole("button", { name: s.join });
+	await join.click();
+	await expect(page.locator("#error")).toHaveText(
+		"Microphone access is unavailable. Open this room over HTTPS in a browser that supports microphone access, then join again.",
+	);
+	await expect(join).toBeEnabled();
+	await expect(callField).toBeEditable();
+	expect(sockets).toBe(0);
+});
+
 test("microphone permission denial retains its own message", async ({
 	page,
 }) => {
