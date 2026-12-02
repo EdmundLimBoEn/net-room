@@ -31,7 +31,7 @@ test("smoke reports a station's early socket close before the watchdog", () => {
 	expect(stderr).not.toContain("Smoke timed out");
 });
 
-function runJoinedSmoke(unexpectedClose, target, publicOrigin) {
+function runJoinedSmoke(unexpectedClose, target, publicOrigin, delayedChat = false) {
 	return Bun.spawnSync({
 		cmd: [
 			process.execPath,
@@ -39,7 +39,7 @@ function runJoinedSmoke(unexpectedClose, target, publicOrigin) {
 			`
 			const schedule = globalThis.setTimeout;
 			globalThis.setTimeout = (callback, delay) =>
-				schedule(callback, delay === 12000 ? 250 : delay);
+				schedule(callback, delay === 12000 ? (${delayedChat} ? 2000 : 250) : delay);
 			const stations = [];
 			const target = ${JSON.stringify(target)};
 			const publicOrigin = ${JSON.stringify(publicOrigin)};
@@ -90,10 +90,18 @@ function runJoinedSmoke(unexpectedClose, target, publicOrigin) {
 						}
 						talker = this.call;
 						this.state();
+						if (${delayedChat}) schedule(() => {
+							talker = undefined;
+							this.state();
+						}, 1000);
 					} else if (message.type === "chat") {
-						for (const station of stations) {
-							station.deliver({ ...message, call: this.call });
-						}
+						const deliverChat = () => {
+							for (const station of stations) {
+								station.deliver({ ...message, call: this.call });
+							}
+						};
+						if (${delayedChat}) schedule(deliverChat, 1100);
+						else deliverChat();
 					}
 				}
 				close() {
@@ -154,6 +162,12 @@ test("direct loopback smoke works with a configured public Origin", () => {
 		"http://127.0.0.1:8796",
 		"https://net.example.com",
 	);
+	expect(result.exitCode).toBe(0);
+	expect(result.stdout.toString()).toContain("PASS");
+});
+
+test("smoke accepts a one-second floor with a delayed chat marker", () => {
+	const result = runJoinedSmoke(false, undefined, undefined, true);
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.toString()).toContain("PASS");
 });
