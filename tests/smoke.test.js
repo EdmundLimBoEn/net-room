@@ -31,7 +31,13 @@ test("smoke reports a station's early socket close before the watchdog", () => {
 	expect(stderr).not.toContain("Smoke timed out");
 });
 
-function runJoinedSmoke(unexpectedClose, target, publicOrigin, delayedChat = false) {
+function runJoinedSmoke(
+	unexpectedClose,
+	target,
+	publicOrigin,
+	delayedChat = false,
+	chatText,
+) {
 	return Bun.spawnSync({
 		cmd: [
 			process.execPath,
@@ -97,7 +103,11 @@ function runJoinedSmoke(unexpectedClose, target, publicOrigin, delayedChat = fal
 					} else if (message.type === "chat") {
 						const deliverChat = () => {
 							for (const station of stations) {
-								station.deliver({ ...message, call: this.call });
+								station.deliver({
+									...message,
+									call: this.call,
+									text: ${chatText === undefined ? "message.text" : JSON.stringify(chatText ?? undefined)},
+								});
 							}
 						};
 						if (${delayedChat}) schedule(deliverChat, 1100);
@@ -171,3 +181,16 @@ test("smoke accepts a one-second floor with a delayed chat marker", () => {
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.toString()).toContain("PASS");
 });
+
+for (const [label, chatText] of [
+	["missing", null],
+	["empty", ""],
+	["incorrect", "Wrong text"],
+]) {
+	test(`smoke fails when chat text is ${label}`, () => {
+		const result = runJoinedSmoke(false, undefined, undefined, false, chatText);
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr.toString()).toContain("Chat text mismatch");
+		expect(result.stdout.toString()).not.toContain("PASS");
+	});
+}

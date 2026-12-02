@@ -79,14 +79,16 @@ try {
 	await b.until((m) => m.talker === first);
 	b.send("take");
 	b.socket.send(new Uint8Array(640).fill(9));
-	b.send("chat", { text: "Smoke check" });
+	const chatText = "Smoke check";
+	b.send("chat", { text: chatText });
 	const frame = new Uint8Array(640).fill(17);
 	a.socket.send(frame);
-	await a.until((m) => {
+	const chat = await a.until((m) => {
 		assert.ok(!(m instanceof Uint8Array), "Locked station transmitted");
 		assert.ok(!m.talker || m.talker === first);
 		return m.type === "chat" && m.call === second;
 	});
+	assert.equal(chat.text, chatText, "Chat text mismatch");
 	assert.deepEqual(await b.until((m) => m instanceof Uint8Array), frame);
 	expectedCloses.add(a.socket);
 	a.socket.close();
