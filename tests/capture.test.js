@@ -29,7 +29,7 @@ function captureSamples(sampleRate, inputSample) {
 	return frames;
 }
 
-for (const sampleRate of [8000, 48000]) {
+for (const sampleRate of [8000, 16000, 44100, 48000]) {
 	test(`capture preserves one second of audio at ${sampleRate} Hz`, () => {
 		const frames = captureSamples(sampleRate, () => 0.5);
 		expect(frames).toHaveLength(50);
@@ -61,3 +61,15 @@ test("48 kHz capture preserves 1 kHz and rejects the 12 kHz alias", () => {
 	expect(inBand).toBeLessThan(1.02);
 	expect(alias).toBeLessThan(0.01);
 });
+
+for (const [sampleRate, frequency, aliasFrequency] of [
+	[44100, 4000, 100],
+	[8000, 3000, 5000],
+]) {
+	test(`${sampleRate} Hz capture preserves ${frequency} Hz without a ${aliasFrequency} Hz alias`, () => {
+		const frames = captureSamples(sampleRate, (i) => Math.sin(2 * Math.PI * frequency * i / sampleRate));
+		expect(frames).toHaveLength(50);
+		expect(toneAmplitude(frames, frequency)).toBeGreaterThan(0.95);
+		expect(toneAmplitude(frames, aliasFrequency)).toBeLessThan(0.001);
+	});
+}
