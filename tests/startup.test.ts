@@ -7,8 +7,12 @@ test("production startup requires capture.js and a complete build serves it", as
 	const cwd = mkdtempSync(join(tmpdir(), "net-room-startup-"));
 	try {
 		cpSync("web", join(cwd, "web"), { recursive: true });
+		cpSync("src", join(cwd, "src"), { recursive: true });
 		cpSync("package.json", join(cwd, "package.json"));
 		const build = Bun.spawnSync([process.execPath, "run", "build"], { cwd });
+		if (build.exitCode !== 0) {
+			console.error(build.stdout.toString(), build.stderr.toString());
+		}
 		expect(build.exitCode).toBe(0);
 
 		const capture = join(cwd, "dist/capture.js");
