@@ -4,29 +4,34 @@ import { runInNewContext } from "node:vm";
 
 const source = readFileSync(new URL("../web/capture.js", import.meta.url), "utf8");
 
+function captureSamples(sampleRate, inputSample) {
+	const frames = [];
+	let capture;
+	runInNewContext(source, {
+		sampleRate,
+		AudioWorkletProcessor: class {
+			port = {
+				postMessage(buffer) {
+					frames.push(new Int16Array(buffer));
+				},
+			};
+		},
+		registerProcessor(_name, Processor) {
+			capture = new Processor();
+		},
+	});
+	capture.port.onmessage({ data: true });
+	for (let offset = 0; offset < sampleRate; offset += 128) {
+		const input = new Float32Array(Math.min(128, sampleRate - offset));
+		for (let i = 0; i < input.length; i++) input[i] = inputSample(offset + i);
+		capture.process([[input]]);
+	}
+	return frames;
+}
+
 for (const sampleRate of [8000, 48000]) {
 	test(`capture preserves one second of audio at ${sampleRate} Hz`, () => {
-		const frames = [];
-		let capture;
-		runInNewContext(source, {
-			sampleRate,
-			AudioWorkletProcessor: class {
-				port = {
-					postMessage(buffer) {
-						frames.push(new Int16Array(buffer));
-					},
-				};
-			},
-			registerProcessor(_name, Processor) {
-				capture = new Processor();
-			},
-		});
-		capture.port.onmessage({ data: true });
-		for (let offset = 0; offset < sampleRate; offset += 128) {
-			const input = new Float32Array(Math.min(128, sampleRate - offset));
-			input.fill(0.5);
-			capture.process([[input]]);
-		}
+		const frames = captureSamples(sampleRate, () => 0.5);
 		expect(frames).toHaveLength(50);
 		for (const frame of frames) {
 			expect(frame).toHaveLength(320);
@@ -34,3 +39,25 @@ for (const sampleRate of [8000, 48000]) {
 		}
 	});
 }
+
+function toneAmplitude(frames, frequency) {
+	// Discard the first frame to exclude filter startup transients.
+	const samples = frames.slice(1).flatMap((frame) => Array.from(frame));
+	let sine = 0;
+	let cosine = 0;
+	for (let i = 0; i < samples.length; i++) {
+		const angle = 2 * Math.PI * frequency * i / 16000;
+		sine += samples[i] * Math.sin(angle);
+		cosine += samples[i] * Math.cos(angle);
+	}
+	return 2 * Math.hypot(sine, cosine) / (samples.length * 32767);
+}
+
+test("48 kHz capture preserves 1 kHz and rejects the 12 kHz alias", () => {
+	const tone = (frequency) => captureSamples(48000, (i) => Math.sin(2 * Math.PI * frequency * i / 48000));
+	const inBand = toneAmplitude(tone(1000), 1000);
+	const alias = toneAmplitude(tone(12000), 4000);
+	expect(inBand).toBeGreaterThan(0.98);
+	expect(inBand).toBeLessThan(1.02);
+	expect(alias).toBeLessThan(0.01);
+});
