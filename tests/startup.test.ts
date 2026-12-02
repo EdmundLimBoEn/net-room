@@ -44,6 +44,14 @@ test("production startup requires capture.js and a complete build serves it", as
 			}
 			expect(health?.status).toBe(200);
 			expect(await health?.text()).toBe("ok");
+			for (const path of ["/", "/index.html"]) {
+				const page = await fetch(`${base}${path}`);
+				expect(page.status).toBe(200);
+				expect(page.headers.get("Content-Security-Policy")).toBe(
+					"frame-ancestors 'self'",
+				);
+				await page.text();
+			}
 			const response = await fetch(`${base}/capture.js`);
 			expect(response.status).toBe(200);
 			expect(await response.text()).toBe(await Bun.file(capture).text());
