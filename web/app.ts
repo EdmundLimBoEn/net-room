@@ -1,3 +1,4 @@
+import { normalizeCall } from "../src/room";
 import { s } from "./strings";
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
 	document.getElementById(id) as T;
@@ -223,7 +224,12 @@ function connect(owner: JoinAttempt) {
 el("entry").onsubmit = async (event) => {
 	event.preventDefault();
 	if (join.disabled) return;
-	call = callInput.value.trim().toUpperCase();
+	const normalized = normalizeCall(callInput.value);
+	if (!normalized) {
+		el("error").textContent = s.invalid;
+		return;
+	}
+	call = normalized;
 	join.disabled = true;
 	callInput.readOnly = true;
 	el("cancel").hidden = false;

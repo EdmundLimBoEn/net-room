@@ -533,6 +533,40 @@ test("worklet load failure stops the microphone and allows retry", async ({
 	}
 });
 
+test("invalid call sign is rejected before accessing the microphone", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		const getUserMedia = navigator.mediaDevices.getUserMedia.bind(
+			navigator.mediaDevices,
+		);
+		let requests = 0;
+		navigator.mediaDevices.getUserMedia = async (constraints) => {
+			document.body.dataset.micRequests = String(++requests);
+			return getUserMedia(constraints);
+		};
+	});
+	let sockets = 0;
+	page.on("websocket", () => sockets++);
+	await page.goto("/");
+	const callField = page.getByLabel(s.call, { exact: true });
+	const join = page.getByRole("button", { name: s.join });
+	await callField.fill("ABC");
+	await join.click();
+	await expect(page.locator("#error")).toHaveText(s.invalid);
+	await expect(join).toBeEnabled();
+	await expect(callField).toBeEditable();
+	await expect(page.locator("body")).not.toHaveAttribute("data-mic-requests");
+	expect(sockets).toBe(0);
+
+	await callField.fill("K1ABC");
+	await join.click();
+	await expect(page.locator("#identity")).toHaveText("K1ABC");
+	await expect(page.locator("#error")).toBeEmpty();
+	await expect(page.locator("body")).toHaveAttribute("data-mic-requests", "1");
+	expect(sockets).toBe(1);
+});
+
 test("microphone permission denial retains its own message", async ({
 	page,
 }) => {
