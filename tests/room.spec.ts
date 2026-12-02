@@ -64,6 +64,21 @@ for (const [name, width, height] of [
 			await join(listener, "9V1SST");
 			await join(page, "K0EDL");
 			await expect(page.locator("#count")).toHaveText("2");
+			await expect(listener.locator("#count")).toHaveText("2");
+			const rosters = await Promise.all(
+				[page, listener].map((p) =>
+					p.locator("#roster li").evaluateAll((rows) => {
+						for (const row of rows) row.setAttribute("data-original-row", "");
+						return rows.map((row) => row.textContent);
+					}),
+				),
+			);
+			async function expectRoster(talker: string | null) {
+				for (const [index, p] of [page, listener].entries()) {
+					await expect(p.locator("#roster li[data-original-row]")).toHaveText(rosters[index]);
+					await expect(p.locator("#roster li.active")).toHaveText(talker ? [talker] : []);
+				}
+			}
 			await shot("idle");
 			const touch =
 				name === "phone" ? await page.context().newCDPSession(page) : null;
@@ -79,6 +94,7 @@ for (const [name, width, height] of [
 			} else await page.keyboard.down("Space");
 			await expect(page.locator("#action")).toHaveText(s.release);
 			await expect(listener.locator("#ptt")).toBeDisabled();
+			await expectRoster("K0EDL");
 			await listener.keyboard.down("Space");
 			await listener.keyboard.up("Space");
 			await expect(listener.locator("body")).toHaveAttribute(
@@ -93,12 +109,16 @@ for (const [name, width, height] of [
 				});
 			else await page.keyboard.up("Space");
 			await expect(listener.locator("#ptt")).toBeEnabled();
+			await expectRoster(null);
 			await listener.locator("#ptt").hover();
 			await listener.mouse.down();
 			await expect(page.locator("#ptt")).toBeDisabled();
+			await expectRoster("9V1SST");
 			await shot("locked");
 			await listener.close();
 			await expect(page.locator("#ptt")).toBeEnabled();
+			await expect(page.locator("#roster li")).toHaveText(["K0EDL"]);
+			await expect(page.locator("#roster li.active")).toHaveCount(0);
 		} finally {
 			if (!listener.isClosed()) await listener.close();
 		}

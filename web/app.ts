@@ -37,6 +37,7 @@ type JoinAttempt = {
 let attempt: JoinAttempt | undefined;
 type HoldInput = "Space" | `pointer:${number}`;
 let members = new Set<string>();
+const rosterRows = new Map<string, HTMLLIElement>();
 let call = "",
 	talker: string | null = null,
 	held: HoldInput | null = null,
@@ -115,6 +116,8 @@ function reset(error = "") {
 	talker = null;
 	updateCountdown();
 	members.clear();
+	rosterRows.clear();
+	el("roster").replaceChildren();
 	nextAudio = 0;
 	el("room").hidden = el("leave").hidden = el("resume").hidden = true;
 	el("identity").textContent = "";
@@ -246,6 +249,7 @@ function connect(owner: JoinAttempt) {
 		el("login").hidden = el("cancel").hidden = true;
 		el("identity").textContent = call;
 		const own = m.talker === call;
+		const previousTalker = talker;
 		if (m.talker !== talker) gate(own && held !== null);
 		talker = m.talker;
 		if (talker) cancelRetry();
@@ -253,17 +257,27 @@ function connect(owner: JoinAttempt) {
 		end = performance.now() + m.remaining;
 		el("status").textContent = talker ? `${s.now}: ${talker}` : s.idle;
 		renderPtt();
-		el("count").textContent = String(m.members.length);
-		el("roster").replaceChildren(
-			...m.members.map((id: string) => {
-				const item = document.createElement("li");
-				item.textContent = id;
-				if (id === talker) item.className = "active";
-				return item;
-			}),
-		);
-		updateCountdown();
 		const nextMembers = new Set<string>(m.members);
+		if (
+			members.size !== nextMembers.size ||
+			m.members.some((id: string) => !members.has(id))
+		) {
+			el("count").textContent = String(m.members.length);
+			rosterRows.clear();
+			el("roster").replaceChildren(
+				...m.members.map((id: string) => {
+					const item = document.createElement("li");
+					item.textContent = id;
+					if (id === talker) item.className = "active";
+					rosterRows.set(id, item);
+					return item;
+				}),
+			);
+		} else if (previousTalker !== talker) {
+			if (previousTalker) rosterRows.get(previousTalker)?.classList.remove("active");
+			if (talker) rosterRows.get(talker)?.classList.add("active");
+		}
+		updateCountdown();
 		if (members.size === 0) log(`${call} ${s.joined}`);
 		else {
 			for (const id of nextMembers) {
