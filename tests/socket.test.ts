@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Room } from "../src/room";
-import { startServer } from "../src/server";
+import { isDefaultLoopbackOrigin, startServer } from "../src/server";
 
 type Packet = {
 	type: string;
@@ -65,6 +65,15 @@ test.each([
 	const url = `http://127.0.0.1:${server.port}/socket`;
 	expect((await fetch(url, { headers: { Origin: origin } })).status).toBe(403);
 });
+
+test.each(["127.0.0.1", "localhost"])(
+	"accepts the canonical HTTP port 80 Origin for %s",
+	(host) => {
+		expect(isDefaultLoopbackOrigin(`http://${host}`, 80)).toBe(true);
+		expect(isDefaultLoopbackOrigin(`http://${host}:8796`, 80)).toBe(false);
+		expect(isDefaultLoopbackOrigin(`https://${host}`, 80)).toBe(false);
+	},
+);
 
 test.each(["127.0.0.1", "localhost"])(
 	"joins from %s when PUBLIC_ORIGIN is empty",

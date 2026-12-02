@@ -21,6 +21,13 @@ const assets = new Set([
 	"/capture.js",
 ]);
 
+export function isDefaultLoopbackOrigin(origin: string, port: number) {
+	return (
+		origin === new URL(`http://127.0.0.1:${port}`).origin ||
+		origin === new URL(`http://localhost:${port}`).origin
+	);
+}
+
 export function startServer(
 	port = Number(process.env.PORT ?? 8796),
 	{
@@ -83,8 +90,7 @@ export function startServer(
 							parsed.origin !== origin ||
 							(publicOrigin
 								? parsed.origin !== publicOrigin
-								: parsed.origin !== `http://127.0.0.1:${server.port}` &&
-									parsed.origin !== `http://localhost:${server.port}`)
+								: !isDefaultLoopbackOrigin(parsed.origin, server.port))
 						)
 							return new Response(null, { status: 403 });
 					} catch {
