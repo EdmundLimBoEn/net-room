@@ -2,6 +2,30 @@ import { expect, test } from "bun:test";
 import { cpSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startServer } from "../src/server";
+
+test("server binds to loopback by default and permits an explicit container bind", () => {
+	const previous = process.env.BIND_HOST;
+	try {
+		delete process.env.BIND_HOST;
+		const local = startServer(0);
+		try {
+			expect(local.hostname).toBe("127.0.0.1");
+		} finally {
+			local.stop(true);
+		}
+		process.env.BIND_HOST = "0.0.0.0";
+		const container = startServer(0);
+		try {
+			expect(container.hostname).toBe("0.0.0.0");
+		} finally {
+			container.stop(true);
+		}
+	} finally {
+		if (previous === undefined) delete process.env.BIND_HOST;
+		else process.env.BIND_HOST = previous;
+	}
+});
 
 test("production startup requires capture.js and a complete build serves it", async () => {
 	const cwd = mkdtempSync(join(tmpdir(), "net-room-startup-"));

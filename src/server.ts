@@ -31,6 +31,7 @@ export function isDefaultLoopbackOrigin(origin: string, port: number) {
 export function startServer(
 	port = Number(process.env.PORT ?? 8796),
 	{
+		hostname = process.env.BIND_HOST || "127.0.0.1",
 		publicOrigin = process.env.PUBLIC_ORIGIN,
 		maxSockets = 64,
 		joinTimeoutMs = 5000,
@@ -77,6 +78,7 @@ export function startServer(
 		}, membershipIntervalMs).unref();
 	});
 	return Bun.serve<SocketData>({
+		hostname,
 		port,
 		fetch(req, server) {
 			const url = new URL(req.url);
