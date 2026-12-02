@@ -1263,13 +1263,18 @@ test("a muted microphone cannot take or keep the floor", async ({
 				(window as unknown as { setMicMuted(value: boolean): void }).setMicMuted(muted);
 			}, value);
 		const floor = listener.locator("#status");
+		const hint = page.locator("#hint");
+		await expect(hint).toBeVisible();
+		await page.setViewportSize({ width: 390, height: 844 });
+		await expect(hint).toBeHidden();
 
 		await page.locator("#ptt").focus();
 		await page.keyboard.down("Space");
 		await expect(floor).toHaveText(`${s.now}: K0EDL`);
 		await mute(true);
 		await expect(page.locator("#ptt")).toBeDisabled();
-		await expect(page.locator("#hint")).toHaveText(s.micUnavailable);
+		await expect(hint).toHaveText(s.micUnavailable);
+		await expect(hint).toBeVisible();
 		await expect(floor).toHaveText(s.idle);
 		await page.keyboard.up("Space");
 
@@ -1280,7 +1285,8 @@ test("a muted microphone cannot take or keep the floor", async ({
 		await expect(page.locator("#status")).toHaveText(s.idle);
 		await expect(page.locator("#action")).toHaveText(s.hold);
 		await expect(page.locator("#ptt")).toBeDisabled();
-		await expect(page.locator("#hint")).toHaveText(s.micUnavailable);
+		await expect(hint).toHaveText(s.micUnavailable);
+		await expect(hint).toBeVisible();
 
 		await page.locator("#ptt").focus();
 		await page.keyboard.down("Space");
@@ -1292,7 +1298,10 @@ test("a muted microphone cannot take or keep the floor", async ({
 
 		await mute(false);
 		await expect(page.locator("#ptt")).toBeEnabled();
-		await expect(page.locator("#hint")).toHaveText(s.space);
+		await expect(hint).toHaveText(s.space);
+		await expect(hint).toBeHidden();
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect(hint).toBeVisible();
 		await expect(floor).toHaveText(s.idle);
 		expect(floorMessages).toEqual(["take:1", "release"]);
 		await page.keyboard.up("Space");

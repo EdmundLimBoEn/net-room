@@ -73,9 +73,12 @@ function renderPtt() {
 	const own = talker === call;
 	const audioRunning = attempt?.audio.state === "running";
 	ptt.disabled = !canTransmit(attempt) || Boolean(talker && !own);
-	el("hint").textContent = !audioRunning
+	const hint = el("hint");
+	const microphoneAvailable = micAvailable(attempt);
+	hint.classList.toggle("keyboard-shortcut", Boolean(audioRunning && microphoneAvailable));
+	hint.textContent = !audioRunning
 		? s.audioPausedHint
-		: micAvailable(attempt)
+		: microphoneAvailable
 			? s.space
 			: s.micUnavailable;
 	ptt.dataset.state = own ? "own" : "listen";
