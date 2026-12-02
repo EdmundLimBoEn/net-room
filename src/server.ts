@@ -115,7 +115,12 @@ export function startServer(
 			const path = url.pathname === "/" ? "/index.html" : url.pathname;
 			if (!assets.has(path)) return new Response(null, { status: 404 });
 			return new Response(Bun.file(`dist${path}`), {
-				headers: { "Cache-Control": "no-cache" },
+				headers: {
+					"Cache-Control": "no-cache",
+					...(path === "/index.html" && {
+						"Content-Security-Policy": "frame-ancestors 'self'",
+					}),
+				},
 			});
 		},
 		websocket: {
