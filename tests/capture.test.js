@@ -4,8 +4,7 @@ import { runInNewContext } from "node:vm";
 
 const source = readFileSync(new URL("../web/capture.js", import.meta.url), "utf8");
 
-function captureSamples(sampleRate, inputSample) {
-	const frames = [];
+function createCapture(sampleRate, frames) {
 	let capture;
 	runInNewContext(source, {
 		sampleRate,
@@ -20,6 +19,12 @@ function captureSamples(sampleRate, inputSample) {
 			capture = new Processor();
 		},
 	});
+	return capture;
+}
+
+function captureSamples(sampleRate, inputSample) {
+	const frames = [];
+	const capture = createCapture(sampleRate, frames);
 	capture.port.onmessage({ data: true });
 	for (let offset = 0; offset < sampleRate; offset += 128) {
 		const input = new Float32Array(Math.min(128, sampleRate - offset));
@@ -73,3 +78,14 @@ for (const [sampleRate, frequency, aliasFrequency] of [
 		expect(toneAmplitude(frames, aliasFrequency)).toBeLessThan(0.001);
 	});
 }
+
+test("capture bounds filter allocation at a near-48 kHz device rate", () => {
+	const sampleRate = 48001;
+	const capture = createCapture(sampleRate, []);
+	expect(capture.taps.length).toBeLessThanOrEqual(257);
+	const tone = (frequency) => captureSamples(sampleRate, (i) => Math.sin(2 * Math.PI * frequency * i / sampleRate));
+	const frames = tone(4000);
+	expect(frames).toHaveLength(50);
+	expect(toneAmplitude(frames, 4000)).toBeGreaterThan(0.95);
+	expect(toneAmplitude(tone(12000), 4000)).toBeLessThan(0.01);
+});
