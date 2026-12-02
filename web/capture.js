@@ -2,20 +2,30 @@
 class Capture extends AudioWorkletProcessor {
 	constructor() {
 		super();
-		if (sampleRate > 16000) {
-			// Windowed-sinc low-pass filter before decimation, with unity DC gain.
-			const radius = Math.ceil(sampleRate / 1500);
-			const cutoff = 7000 / sampleRate;
-			this.taps = new Float64Array(2 * radius + 1);
-			let sum = 0;
-			for (let i = 0; i < this.taps.length; i++) {
-				const x = i - radius;
-				const sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
-				const window = 0.42 + 0.5 * Math.cos(Math.PI * x / radius) + 0.08 * Math.cos(2 * Math.PI * x / radius);
-				sum += this.taps[i] = sinc * window;
+		if (sampleRate !== 16000) {
+			// Evaluate the low-pass filter at each reachable fractional output position.
+			const radius = Math.ceil(sampleRate / (sampleRate > 16000 ? 1500 : 500));
+			const cutoff = Math.min(7000 / sampleRate, 0.5);
+			// The phase accumulator only visits multiples of the rates’ GCD.
+			let step = 16000;
+			let remainder = sampleRate;
+			while (remainder) [step, remainder] = [remainder, step % remainder];
+			this.phaseStep = step;
+			this.taps = [];
+			for (let phase = 0; phase < 16000; phase += step) {
+				const taps = new Float64Array(2 * radius + 1);
+				let sum = 0;
+				for (let i = 0; i < taps.length; i++) {
+					const x = i - radius + phase / 16000;
+					if (Math.abs(x) > radius) continue;
+					const sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
+					const window = 0.42 + 0.5 * Math.cos(Math.PI * x / radius) + 0.08 * Math.cos(2 * Math.PI * x / radius);
+					sum += taps[i] = sinc * window;
+				}
+				for (let i = 0; i < taps.length; i++) taps[i] /= sum;
+				this.taps.push(taps);
 			}
-			for (let i = 0; i < this.taps.length; i++) this.taps[i] /= sum;
-			this.history = new Float32Array(this.taps.length);
+			this.history = new Float32Array(2 * radius + 1);
 		}
 		this.port.onmessage = ({ data }) => {
 			this.enabled = data;
@@ -37,21 +47,20 @@ class Capture extends AudioWorkletProcessor {
 				this.historyIndex = (this.historyIndex + 1) % this.history.length;
 			}
 			this.phase += 16000;
-			if (this.phase < sampleRate) continue;
-			let filtered = value;
-			if (this.history) {
-				filtered = 0;
-				let index = this.historyIndex;
-				for (const tap of this.taps) {
-					filtered += tap * this.history[index];
-					if (++index === this.history.length) index = 0;
-				}
-			}
-			const sample = Math.round(
-				Math.max(-1, Math.min(1, filtered)) * 32767,
-			);
 			while (this.phase >= sampleRate) {
 				this.phase -= sampleRate;
+				let filtered = value;
+				if (this.history) {
+					let index = this.historyIndex;
+					// Sum deviations to preserve constant signals exactly at unity gain.
+					for (const tap of this.taps[this.phase / this.phaseStep]) {
+						filtered += tap * (this.history[index] - value);
+						if (++index === this.history.length) index = 0;
+					}
+				}
+				const sample = Math.round(
+					Math.max(-1, Math.min(1, filtered)) * 32767,
+				);
 				this.frame[this.index++] = sample;
 				if (this.index === 320) {
 					this.port.postMessage(this.frame.buffer, [this.frame.buffer]);
