@@ -970,3 +970,69 @@ test("Space preserves scrolling shortcuts and only takes the floor unmodified", 
 	await page.keyboard.up("Shift");
 	await expect.poll(() => floorMessages).toEqual(["take", "release", "take", "release"]);
 });
+
+test("a suspended audio context cannot take or keep the floor", async ({
+	page,
+	browser,
+	baseURL,
+}) => {
+	await page.addInitScript(() => {
+		class ObservedAudioContext extends AudioContext {
+			constructor() {
+				super();
+				Object.assign(window, { testAudio: this });
+			}
+		}
+		window.AudioContext = ObservedAudioContext;
+	});
+	const listener = await browser.newPage({
+		baseURL,
+		permissions: ["microphone"],
+	});
+	try {
+		for (const [station, call] of [
+			[listener, "9V1SST"],
+			[page, "K0EDL"],
+		] as const) {
+			await station.goto("/");
+			await station.getByLabel(s.call, { exact: true }).fill(call);
+			await station.getByRole("button", { name: s.join }).click();
+			await expect(station.locator("#room")).toBeVisible();
+		}
+		await expect(listener.locator("#count")).toHaveText("2");
+		const suspend = () =>
+			page.evaluate(() =>
+				(window as unknown as { testAudio: AudioContext }).testAudio.suspend(),
+			);
+		const resume = page.getByRole("button", { name: s.resume });
+		const floor = listener.locator("#status");
+		await page.locator("#ptt").focus();
+		await suspend();
+		await expect(resume).toBeVisible();
+		await page.keyboard.down("Space");
+		await page.locator("#message").fill("Still listening");
+		await page.locator("#chat").evaluate((form: HTMLFormElement) => form.requestSubmit());
+		await expect(listener.locator("#log")).toContainText("K0EDL · Still listening");
+		await expect(floor).toHaveText(s.idle);
+		await expect(listener.locator("#log")).not.toContainText(`K0EDL ${s.talking}`);
+		await page.keyboard.up("Space");
+		await resume.click();
+		await expect(resume).toBeHidden();
+		await page.locator("#ptt").focus();
+		await page.keyboard.down("Space");
+		await expect(floor).toHaveText(`${s.now}: K0EDL`);
+		await suspend();
+		await expect(resume).toBeVisible();
+		await expect(floor).toHaveText(s.idle);
+		await page.keyboard.up("Space");
+		await resume.click();
+		await expect(resume).toBeHidden();
+		await page.locator("#ptt").focus();
+		await page.keyboard.down("Space");
+		await expect(floor).toHaveText(`${s.now}: K0EDL`);
+		await page.keyboard.up("Space");
+		await expect(floor).toHaveText(s.idle);
+	} finally {
+		await listener.close();
+	}
+});

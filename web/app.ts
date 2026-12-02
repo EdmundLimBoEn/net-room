@@ -65,7 +65,8 @@ function up(input?: HoldInput) {
 	send("release");
 }
 function down(input: HoldInput) {
-	if (held || talker || el("room").hidden) return;
+	if (held || talker || el("room").hidden || attempt?.audio.state !== "running")
+		return;
 	held = input;
 	send("take", { press: ++press });
 }
@@ -190,7 +191,13 @@ function connect(owner: JoinAttempt) {
 			retry = setTimeout(() => {
 				if (attempt !== owner) return;
 				retry = undefined;
-				if (held && !talker && m.press === press) send("take", { press });
+				if (
+					held &&
+					!talker &&
+					m.press === press &&
+					owner.audio.state === "running"
+				)
+					send("take", { press });
 			}, m.retryAfter);
 			return;
 		}
@@ -243,7 +250,10 @@ el("entry").onsubmit = async (event) => {
 		await audio.resume();
 		if (attempt !== owner) return;
 		audio.onstatechange = () => {
-			if (attempt === owner) el("resume").hidden = audio.state === "running";
+			if (attempt !== owner) return;
+			const running = audio.state === "running";
+			el("resume").hidden = running;
+			if (!running) up();
 		};
 		let mic: MediaStream;
 		try {
