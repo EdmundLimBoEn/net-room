@@ -1179,3 +1179,45 @@ test("a muted microphone cannot take or keep the floor", async ({
 		await listener.close();
 	}
 });
+
+test("activity shows joins before immediate floor events without duplicates", async ({
+	page,
+}) => {
+	await page.routeWebSocket("**/socket", (socket) => {
+		socket.onMessage((message) => {
+			if (typeof message !== "string" || JSON.parse(message).type !== "join")
+				return;
+			for (const [event, call, members, talker] of [
+				["joined", "K0EDL", ["K0EDL"], null],
+				["talking", "9V1SST", ["K0EDL", "9V1SST"], "9V1SST"],
+				["joined", "9V1SST", ["K0EDL", "9V1SST"], "9V1SST"],
+				["released", "9V1SST", ["K0EDL"], null],
+				["left", "9V1SST", ["K0EDL"], null],
+			]) {
+				socket.send(
+					JSON.stringify({
+						type: "state",
+						event,
+						call,
+						members,
+						talker,
+						limit: 180000,
+						remaining: 0,
+					}),
+				);
+			}
+		});
+	});
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(
+		page.getByRole("log", { name: s.activity }).locator("li"),
+	).toHaveText([
+		/K0EDL joined$/,
+		/9V1SST joined$/,
+		/9V1SST is talking$/,
+		/9V1SST released the floor$/,
+		/9V1SST left$/,
+	]);
+});

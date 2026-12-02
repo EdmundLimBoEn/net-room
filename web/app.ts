@@ -36,6 +36,7 @@ type JoinAttempt = {
 };
 let attempt: JoinAttempt | undefined;
 type HoldInput = "Space" | `pointer:${number}`;
+let members = new Set<string>();
 let call = "",
 	talker: string | null = null,
 	held: HoldInput | null = null,
@@ -91,6 +92,7 @@ function reset(error = "") {
 	held = null;
 	cancelRetry();
 	talker = null;
+	members.clear();
 	nextAudio = 0;
 	el("room").hidden = el("leave").hidden = el("resume").hidden = true;
 	el("identity").textContent = "";
@@ -232,7 +234,19 @@ function connect(owner: JoinAttempt) {
 			}),
 		);
 		tick();
-		log(`${m.call} ${s[m.event as keyof typeof s]}`);
+		const nextMembers = new Set<string>(m.members);
+		if (members.size === 0) log(`${call} ${s.joined}`);
+		else {
+			for (const id of nextMembers) {
+				if (!members.has(id)) log(`${id} ${s.joined}`);
+			}
+		}
+		if (m.event !== "joined" && m.event !== "left")
+			log(`${m.call} ${s[m.event as keyof typeof s]}`);
+		for (const id of members) {
+			if (!nextMembers.has(id)) log(`${id} ${s.left}`);
+		}
+		members = nextMembers;
 	};
 }
 el("entry").onsubmit = async (event) => {
