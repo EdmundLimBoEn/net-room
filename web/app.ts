@@ -261,12 +261,19 @@ el("entry").onsubmit = async (event) => {
 				audio: { channelCount: 1, echoCancellation: true },
 			});
 		} catch (error) {
-			if (attempt === owner)
-				reset(
-					error instanceof DOMException && error.name === "NotFoundError"
-						? s.micNotFound
-						: s.micPermissionError,
-				);
+			if (attempt === owner) {
+				const name = error instanceof DOMException ? error.name : "";
+				switch (name) {
+					case "NotFoundError":
+						reset(s.micNotFound);
+						break;
+					case "NotReadableError":
+						reset(s.micStartError);
+						break;
+					default:
+						reset(s.micPermissionError);
+				}
+			}
 			return;
 		}
 		if (attempt !== owner) {
