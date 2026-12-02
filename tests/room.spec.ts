@@ -885,7 +885,7 @@ test("capture failure releases the floor and resets only the owning join", async
 	}
 });
 
-test("countdown only mutates when the displayed second changes", async ({
+test("countdown only ticks on an occupied floor and mutates when the displayed second changes", async ({
 	page,
 }) => {
 	await page.routeWebSocket("**/socket", (socket) => {
@@ -915,6 +915,13 @@ test("countdown only mutates when the displayed second changes", async ({
 	await expect(clock).toHaveText("3:00");
 	await clock.evaluate((element: HTMLElement) => {
 		element.dataset.mutations = "0";
+		element.dataset.ticks = "0";
+		const getElementById = document.getElementById.bind(document);
+		document.getElementById = (id) => {
+			if (id === "clock")
+				element.dataset.ticks = String(Number(element.dataset.ticks) + 1);
+			return getElementById(id);
+		};
 		new MutationObserver((records) => {
 			element.dataset.mutations = String(
 				Number(element.dataset.mutations) + records.length,
@@ -924,11 +931,13 @@ test("countdown only mutates when the displayed second changes", async ({
 
 	await page.clock.runFor(2000);
 	await expect(clock).toHaveAttribute("data-mutations", "0");
+	await expect(clock).toHaveAttribute("data-ticks", "0");
 
 	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
 	await page.getByRole("button", { name: s.join }).click();
 	await expect(page.locator("#room")).toBeVisible();
 	await page.clock.runFor(2000);
+	await expect(clock).toHaveAttribute("data-ticks", "1");
 	await expect(clock).toHaveAttribute("data-mutations", "0");
 
 	await page.keyboard.down("Space");
@@ -947,6 +956,17 @@ test("countdown only mutates when the displayed second changes", async ({
 	await expect(clock).toHaveText("3:00");
 	await page.clock.runFor(2000);
 	await expect(clock).toHaveAttribute("data-mutations", "3");
+	const releasedTicks = await clock.getAttribute("data-ticks");
+	await page.clock.runFor(2000);
+	expect(await clock.getAttribute("data-ticks")).toBe(releasedTicks);
+
+	await page.keyboard.down("Space");
+	await expect(page.locator("#action")).toHaveText(s.release);
+	await page.getByRole("button", { name: s.leave }).click();
+	await expect(page.locator("#login")).toBeVisible();
+	const resetTicks = await clock.getAttribute("data-ticks");
+	await page.clock.runFor(2000);
+	expect(await clock.getAttribute("data-ticks")).toBe(resetTicks);
 });
 
 test("Space preserves scrolling shortcuts and only takes the floor unmodified", async ({
