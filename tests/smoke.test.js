@@ -31,7 +31,7 @@ test("smoke reports a station's early socket close before the watchdog", () => {
 	expect(stderr).not.toContain("Smoke timed out");
 });
 
-function runJoinedSmoke(unexpectedClose) {
+function runJoinedSmoke(unexpectedClose, target, publicOrigin) {
 	return Bun.spawnSync({
 		cmd: [
 			process.execPath,
@@ -41,9 +41,17 @@ function runJoinedSmoke(unexpectedClose) {
 			globalThis.setTimeout = (callback, delay) =>
 				schedule(callback, delay === 12000 ? 250 : delay);
 			const stations = [];
+			const target = ${JSON.stringify(target)};
+			const publicOrigin = ${JSON.stringify(publicOrigin)};
+			if (target) process.argv[2] = target;
 			let talker;
 			globalThis.WebSocket = class {
-				constructor() {
+				constructor(_endpoint, options) {
+					const origin = options?.headers?.Origin;
+					if (origin !== undefined && origin !== publicOrigin) {
+						queueMicrotask(() => this.onerror());
+						return;
+					}
 					stations.push(this);
 					queueMicrotask(() => this.onopen());
 				}
@@ -117,4 +125,35 @@ test("smoke accepts A's planned disconnect and floor release", () => {
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.toString()).toContain("PASS");
 	expect(result.stderr.toString()).not.toContain("Smoke timed out");
+});
+
+test("public smoke accepts the matching page Origin", () => {
+	const result = runJoinedSmoke(
+		false,
+		"https://net.example.com/room",
+		"https://net.example.com",
+	);
+	expect(result.exitCode).toBe(0);
+	expect(result.stdout.toString()).toContain("PASS");
+});
+
+test("public smoke fails when the page Origin is not accepted", () => {
+	const result = runJoinedSmoke(
+		false,
+		"https://net.example.com",
+		"https://other.example.com",
+	);
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr.toString()).toContain("Connection failed");
+	expect(result.stdout.toString()).not.toContain("PASS");
+});
+
+test("direct loopback smoke works with a configured public Origin", () => {
+	const result = runJoinedSmoke(
+		false,
+		"http://127.0.0.1:8796",
+		"https://net.example.com",
+	);
+	expect(result.exitCode).toBe(0);
+	expect(result.stdout.toString()).toContain("PASS");
 });

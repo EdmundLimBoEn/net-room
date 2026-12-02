@@ -5,6 +5,8 @@ const target = new URL(process.argv[2] ?? "http://127.0.0.1:8796");
 assert.ok(["http:", "https:"].includes(target.protocol));
 const endpoint = new URL("/socket", target);
 endpoint.protocol = target.protocol === "https:" ? "wss:" : "ws:";
+// The direct loopback probe must work even with a configured public origin.
+const directProbe = target.protocol === "http:" && target.hostname === "127.0.0.1";
 const sockets = [];
 const expectedCloses = new Set();
 const failure = Promise.withResolvers();
@@ -14,7 +16,10 @@ const deadline = setTimeout(() => {
 	process.exit(1);
 }, 12000);
 async function client(call) {
-	const socket = new WebSocket(endpoint);
+	const socket = new WebSocket(
+		endpoint,
+		directProbe ? undefined : { headers: { Origin: target.origin } },
+	);
 	sockets.push(socket);
 	socket.binaryType = "arraybuffer";
 	const inbox = [];
