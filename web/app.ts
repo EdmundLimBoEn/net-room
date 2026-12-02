@@ -409,6 +409,11 @@ ptt.onpointerdown = (e) => {
 	ptt.setPointerCapture(e.pointerId);
 	down(`pointer:${e.pointerId}`);
 };
+ptt.onpointermove = (e) => {
+	// Chorded mouse button releases arrive as pointermove until all buttons are up.
+	if (e.pointerType === "mouse" && (e.buttons & 1) === 0)
+		up(`pointer:${e.pointerId}`);
+};
 ptt.oncontextmenu = (e) => e.preventDefault();
 ptt.onlostpointercapture = ptt.onpointerup = ptt.onpointercancel = (e) =>
 	up(`pointer:${e.pointerId}`);
