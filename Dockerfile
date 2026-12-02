@@ -9,5 +9,6 @@ WORKDIR /app
 COPY --from=build /app/dist dist
 COPY src src
 USER bun
+ENV BIND_HOST=0.0.0.0
 EXPOSE 8796
 CMD ["bun","src/server.ts"]

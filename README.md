@@ -17,7 +17,7 @@ curl --fail http://127.0.0.1:8796/health
 bun scripts/smoke.mjs http://127.0.0.1:8796
 ```
 
-Compose publishes only TCP port 8796 on loopback. In the tunnel's published application routes, point the placeholder hostname **net.example.com** to the HTTP service **http://127.0.0.1:8796**. Set `PUBLIC_ORIGIN` to the actual public HTTPS origin (without a trailing slash) in the Compose environment or a local .env file. Preserve the public Host header and allow WebSocket upgrades on the same route. With that route configured, visit **https://net.example.com** and run:
+The container binds to all container interfaces via `BIND_HOST=0.0.0.0`, while Compose publishes only TCP port 8796 on host loopback. In the tunnel's published application routes, point the placeholder hostname **net.example.com** to the HTTP service **http://127.0.0.1:8796**. Set `PUBLIC_ORIGIN` to the actual public HTTPS origin (without a trailing slash) in the Compose environment or a local .env file. Preserve the public Host header and allow WebSocket upgrades on the same route. With that route configured, visit **https://net.example.com** and run:
 
 ```sh
 bun scripts/smoke.mjs https://net.example.com
@@ -44,5 +44,7 @@ bunx playwright install chromium
 bun run test:e2e
 bun start
 ```
+
+Direct starts bind to `127.0.0.1` by default. Set `BIND_HOST` explicitly to override the bind address.
 
 Run `SCREENSHOTS=1 bun run test:e2e` to refresh the eight desktop and phone-width captures under `docs/screenshots`. Browser tests use Chromium fake microphones and inspect non-silent samples at the listener's playback node. All interface labels live in `web/strings.ts`.
