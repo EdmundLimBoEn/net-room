@@ -64,8 +64,14 @@ function up(input?: HoldInput) {
 	gate(false);
 	send("release");
 }
+function canTransmit(owner: JoinAttempt | undefined) {
+	return (
+		owner?.audio.state === "running" &&
+		owner.mic?.getAudioTracks().every((track) => !track.muted)
+	);
+}
 function down(input: HoldInput) {
-	if (held || talker || el("room").hidden || attempt?.audio.state !== "running")
+	if (held || talker || el("room").hidden || !canTransmit(attempt))
 		return;
 	held = input;
 	send("take", { press: ++press });
@@ -195,7 +201,7 @@ function connect(owner: JoinAttempt) {
 					held &&
 					!talker &&
 					m.press === press &&
-					owner.audio.state === "running"
+					canTransmit(owner)
 				)
 					send("take", { press });
 			}, m.retryAfter);
@@ -282,6 +288,9 @@ el("entry").onsubmit = async (event) => {
 		}
 		owner.mic = mic;
 		for (const track of mic.getAudioTracks()) {
+			track.onmute = () => {
+				if (attempt === owner) up();
+			};
 			track.onended = () => {
 				if (attempt === owner) reset(s.micDisconnected);
 			};
