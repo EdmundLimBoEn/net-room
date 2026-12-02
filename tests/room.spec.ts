@@ -1056,3 +1056,97 @@ test("a suspended audio context cannot take or keep the floor", async ({
 		await listener.close();
 	}
 });
+
+test("a muted microphone cannot take or keep the floor", async ({
+	page,
+	browser,
+	baseURL,
+}) => {
+	const floorMessages: string[] = [];
+	page.on("websocket", (socket) => {
+		socket.on("framesent", ({ payload }) => {
+			if (typeof payload !== "string") return;
+			const { type, press } = JSON.parse(payload);
+			if (type === "take") floorMessages.push(`take:${press}`);
+			if (type === "release") floorMessages.push(type);
+		});
+	});
+	await page.addInitScript(() => {
+		const getUserMedia = navigator.mediaDevices.getUserMedia.bind(
+			navigator.mediaDevices,
+		);
+		navigator.mediaDevices.getUserMedia = async (constraints) => {
+			const stream = await getUserMedia(constraints);
+			const track = stream.getAudioTracks()[0];
+			let muted = false;
+			Object.defineProperty(track, "muted", { get: () => muted });
+			Object.assign(window, {
+				setMicMuted(value: boolean) {
+					muted = value;
+					track.dispatchEvent(new Event(value ? "mute" : "unmute"));
+				},
+			});
+			return stream;
+		};
+	});
+	const listener = await browser.newPage({
+		baseURL,
+		permissions: ["microphone"],
+	});
+	try {
+		for (const [station, call] of [
+			[listener, "9V1SST"],
+			[page, "K0EDL"],
+		] as const) {
+			await station.goto("/");
+			await station.getByLabel(s.call, { exact: true }).fill(call);
+			await station.getByRole("button", { name: s.join }).click();
+			await expect(station.locator("#room")).toBeVisible();
+		}
+		await expect(listener.locator("#count")).toHaveText("2");
+		const mute = (value: boolean) =>
+			page.evaluate((muted) => {
+				(window as unknown as { setMicMuted(value: boolean): void }).setMicMuted(muted);
+			}, value);
+		const floor = listener.locator("#status");
+
+		await page.locator("#ptt").focus();
+		await page.keyboard.down("Space");
+		await expect(floor).toHaveText(`${s.now}: K0EDL`);
+		await mute(true);
+		await expect(floor).toHaveText(s.idle);
+		await page.keyboard.up("Space");
+
+		await listener.locator("#ptt").focus();
+		await listener.keyboard.down("Space");
+		await expect(page.locator("#status")).toHaveText(`${s.now}: 9V1SST`);
+		await listener.keyboard.up("Space");
+		await expect(page.locator("#status")).toHaveText(s.idle);
+
+		await page.locator("#ptt").focus();
+		await page.keyboard.down("Space");
+		await page.locator("#message").fill("Still muted");
+		await page.locator("#chat").evaluate((form: HTMLFormElement) => form.requestSubmit());
+		await expect(listener.locator("#log")).toContainText("K0EDL · Still muted");
+		await expect(floor).toHaveText(s.idle);
+		expect(floorMessages).toEqual(["take:1", "release"]);
+
+		await mute(false);
+		await expect(floor).toHaveText(s.idle);
+		expect(floorMessages).toEqual(["take:1", "release"]);
+		await page.keyboard.up("Space");
+		await page.locator("#ptt").focus();
+		await page.keyboard.down("Space");
+		await expect(floor).toHaveText(`${s.now}: K0EDL`);
+		await page.keyboard.up("Space");
+		await expect(floor).toHaveText(s.idle);
+		expect(floorMessages.slice(0, 2)).toEqual(["take:1", "release"]);
+		const reacquisition = floorMessages.slice(2, -1);
+		// The client may retry the same press during its acquisition cooldown.
+		expect(reacquisition.length).toBeGreaterThan(0);
+		expect(reacquisition.every((message) => message === "take:2")).toBe(true);
+		expect(floorMessages.at(-1)).toBe("release");
+	} finally {
+		await listener.close();
+	}
+});
