@@ -81,7 +81,10 @@ export function startServer(
 						if (
 							parsed.origin === "null" ||
 							parsed.origin !== origin ||
-							parsed.origin !== (publicOrigin || `http://127.0.0.1:${server.port}`)
+							(publicOrigin
+								? parsed.origin !== publicOrigin
+								: parsed.origin !== `http://127.0.0.1:${server.port}` &&
+									parsed.origin !== `http://localhost:${server.port}`)
 						)
 							return new Response(null, { status: 403 });
 					} catch {
