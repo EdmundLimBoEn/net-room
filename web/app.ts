@@ -54,6 +54,7 @@ function gate(on: boolean) {
 	attempt?.capture?.port.postMessage(on);
 }
 let retry: ReturnType<typeof setTimeout> | undefined;
+let countdown: ReturnType<typeof setInterval> | undefined;
 function cancelRetry() {
 	clearTimeout(retry);
 	retry = undefined;
@@ -103,6 +104,7 @@ function reset(error = "") {
 	held = null;
 	cancelRetry();
 	talker = null;
+	updateCountdown();
 	members.clear();
 	nextAudio = 0;
 	el("room").hidden = el("leave").hidden = el("resume").hidden = true;
@@ -124,7 +126,16 @@ function tick() {
 	const display = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
 	if (clock.textContent !== display) clock.textContent = display;
 }
-setInterval(tick, 200);
+function updateCountdown() {
+	tick();
+	if (talker) {
+		countdown ??= setInterval(tick, 200);
+	} else {
+		clearInterval(countdown);
+		countdown = undefined;
+	}
+}
+updateCountdown();
 function log(line: string) {
 	const item = document.createElement("li"),
 		time = document.createElement("time");
@@ -242,7 +253,7 @@ function connect(owner: JoinAttempt) {
 				return item;
 			}),
 		);
-		tick();
+		updateCountdown();
 		const nextMembers = new Set<string>(m.members);
 		if (members.size === 0) log(`${call} ${s.joined}`);
 		else {
