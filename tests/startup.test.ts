@@ -1,0 +1,53 @@
+import { expect, test } from "bun:test";
+import { cpSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("production startup requires capture.js and a complete build serves it", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "net-room-startup-"));
+	try {
+		cpSync("web", join(cwd, "web"), { recursive: true });
+		cpSync("package.json", join(cwd, "package.json"));
+		const build = Bun.spawnSync([process.execPath, "run", "build"], { cwd });
+		expect(build.exitCode).toBe(0);
+
+		const capture = join(cwd, "dist/capture.js");
+		const omitted = join(cwd, "capture.js");
+		renameSync(capture, omitted);
+
+		const cmd = [process.execPath, join(import.meta.dir, "../src/server.ts")];
+		const env = { ...process.env, PORT: "0", PUBLIC_ORIGIN: "" };
+		const missing = Bun.spawnSync(cmd, { cwd, env, timeout: 2000 });
+		expect(missing.exitCode).toBe(1);
+		expect(missing.stderr.toString()).toContain(
+			"Missing browser assets: dist/capture.js",
+		);
+		expect(missing.stderr.toString()).toContain("bun run build");
+
+		renameSync(omitted, capture);
+		const reservation = Bun.serve({ port: 0, fetch: () => new Response() });
+		const port = reservation.port;
+		reservation.stop(true);
+		const server = Bun.spawn(cmd, { cwd, env: { ...env, PORT: String(port) } });
+		try {
+			const base = `http://127.0.0.1:${port}`;
+			const deadline = performance.now() + 3000;
+			let health: Response | undefined;
+			while (performance.now() < deadline && server.exitCode === null) {
+				health = await fetch(`${base}/health`).catch(() => undefined);
+				if (health) break;
+				await Bun.sleep(20);
+			}
+			expect(health?.status).toBe(200);
+			expect(await health?.text()).toBe("ok");
+			const response = await fetch(`${base}/capture.js`);
+			expect(response.status).toBe(200);
+			expect(await response.text()).toBe(await Bun.file(capture).text());
+		} finally {
+			server.kill();
+			await server.exited;
+		}
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});

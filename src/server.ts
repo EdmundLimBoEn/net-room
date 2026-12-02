@@ -14,6 +14,12 @@ type Peer = ServerWebSocket<SocketData>;
 const CHAT_INTERVAL_MS = 250;
 const TAKE_INTERVAL_MS = 500;
 const MEMBERSHIP_INTERVAL_MS = 250;
+const assets = new Set([
+	"/index.html",
+	"/style.css",
+	"/app.js",
+	"/capture.js",
+]);
 
 export function startServer(
 	port = Number(process.env.PORT ?? 8796),
@@ -63,12 +69,6 @@ export function startServer(
 			}
 		}, membershipIntervalMs).unref();
 	});
-	const assets = new Set([
-		"/index.html",
-		"/style.css",
-		"/app.js",
-		"/capture.js",
-	]);
 	return Bun.serve<SocketData>({
 		port,
 		fetch(req, server) {
@@ -195,4 +195,16 @@ export function startServer(
 	});
 }
 
-if (import.meta.main) startServer();
+if (import.meta.main) {
+	const missing = [];
+	for (const path of assets) {
+		if (!(await Bun.file(`dist${path}`).exists())) missing.push(`dist${path}`);
+	}
+	if (missing.length) {
+		console.error(
+			`Missing browser assets: ${missing.join(", ")}. Run bun run build before starting the server.`,
+		);
+		process.exit(1);
+	}
+	startServer();
+}
