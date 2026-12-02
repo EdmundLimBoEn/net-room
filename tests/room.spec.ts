@@ -996,6 +996,8 @@ test("a suspended audio context cannot take or keep the floor", async ({
 	browser,
 	baseURL,
 }) => {
+	const pageErrors: Error[] = [];
+	page.on("pageerror", (error) => pageErrors.push(error));
 	await page.addInitScript(() => {
 		class ObservedAudioContext extends AudioContext {
 			constructor() {
@@ -1036,8 +1038,22 @@ test("a suspended audio context cannot take or keep the floor", async ({
 		await expect(floor).toHaveText(s.idle);
 		await expect(listener.locator("#log")).not.toContainText(`K0EDL ${s.talking}`);
 		await page.keyboard.up("Space");
+		await page.evaluate(() => {
+			const audio = (window as unknown as { testAudio: AudioContext }).testAudio;
+			const resume = audio.resume.bind(audio);
+			audio.resume = () => {
+				audio.resume = resume;
+				return Promise.reject(new Error("Resume failed"));
+			};
+		});
+		await resume.click();
+		await expect(page.locator("#resumeError")).toBeVisible();
+		await expect(page.locator("#resumeError")).toHaveText(s.resumeError);
+		await expect(resume).toBeEnabled();
 		await resume.click();
 		await expect(resume).toBeHidden();
+		await expect(page.locator("#resumeError")).toBeEmpty();
+		expect(pageErrors).toEqual([]);
 		await page.locator("#ptt").focus();
 		await page.keyboard.down("Space");
 		await expect(floor).toHaveText(`${s.now}: K0EDL`);

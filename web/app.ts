@@ -94,6 +94,7 @@ function reset(error = "") {
 	nextAudio = 0;
 	el("room").hidden = el("leave").hidden = el("resume").hidden = true;
 	el("identity").textContent = "";
+	el("resumeError").textContent = "";
 	el("log").replaceChildren();
 	el("login").hidden = false;
 	el("cancel").hidden = true;
@@ -259,7 +260,8 @@ el("entry").onsubmit = async (event) => {
 			if (attempt !== owner) return;
 			const running = audio.state === "running";
 			el("resume").hidden = running;
-			if (!running) up();
+			if (running) el("resumeError").textContent = "";
+			else up();
 		};
 		let mic: MediaStream;
 		try {
@@ -321,7 +323,17 @@ el("entry").onsubmit = async (event) => {
 		if (attempt === started) reset(s.audioError);
 	}
 };
-el("resume").onclick = () => void attempt?.audio.resume();
+el("resume").onclick = async () => {
+	const owner = attempt;
+	if (!owner) return;
+	try {
+		await owner.audio.resume();
+		if (attempt === owner) el("resumeError").textContent = "";
+	} catch {
+		if (attempt === owner && owner.audio.state !== "running")
+			el("resumeError").textContent = s.resumeError;
+	}
+};
 el("leave").onclick = el("cancel").onclick = () => reset();
 ptt.onpointerdown = (e) => {
 	if (e.button !== 0 || !e.isPrimary) return;

@@ -30,4 +30,5 @@ export const s = {
 	released: "released the floor",
 	timedOut: "reached the time limit",
 	resume: "Enable audio",
+	resumeError: "Audio could not resume. Click Enable audio to try again.",
 } as const;
