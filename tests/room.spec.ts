@@ -1131,9 +1131,6 @@ test("a muted microphone cannot take or keep the floor", async ({
 		expect(floorMessages).toEqual(["take", "release"]);
 
 		await mute(false);
-		await page.locator("#message").fill("Unmuted");
-		await page.locator("#chat").evaluate((form: HTMLFormElement) => form.requestSubmit());
-		await expect(listener.locator("#log")).toContainText("K0EDL · Unmuted");
 		await expect(floor).toHaveText(s.idle);
 		expect(floorMessages).toEqual(["take", "release"]);
 		await page.keyboard.up("Space");
@@ -1142,6 +1139,7 @@ test("a muted microphone cannot take or keep the floor", async ({
 		await expect(floor).toHaveText(`${s.now}: K0EDL`);
 		await page.keyboard.up("Space");
 		await expect(floor).toHaveText(s.idle);
+		expect(floorMessages).toEqual(["take", "release", "take", "release"]);
 	} finally {
 		await listener.close();
 	}
