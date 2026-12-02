@@ -9,6 +9,7 @@ export const s = {
 	duplicate: "Call sign in use.",
 	offline: "Disconnected. Join again.",
 	micNotFound: "Connect a microphone and join again.",
+	micStartError: "Microphone could not start. Check the device or close other apps using it, then join again.",
 	micPermissionError: "Allow microphone access and join again.",
 	audioError: "Audio setup failed. Join again.",
 	micDisconnected: "Microphone disconnected. Reconnect it and join again.",
