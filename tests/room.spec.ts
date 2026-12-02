@@ -2,6 +2,38 @@ import { createServer } from "node:http";
 import { test, expect, type Page } from "@playwright/test";
 import { s } from "../web/strings";
 
+async function observePlayback(page: Page, horizon = false) {
+	await page.addInitScript((horizon) => {
+		const connected = new WeakSet<AudioBufferSourceNode>();
+		const connect = AudioBufferSourceNode.prototype.connect;
+		AudioBufferSourceNode.prototype.connect = function (
+			this: AudioBufferSourceNode,
+			...args: unknown[]
+		) {
+			const result = Reflect.apply(connect, this, args);
+			if (args[0] === this.context.destination) connected.add(this);
+			return result;
+		} as typeof connect;
+		const start = AudioBufferSourceNode.prototype.start;
+		AudioBufferSourceNode.prototype.start = function (...args) {
+			const result = start.apply(this, args);
+			const data = document.body.dataset;
+			if (horizon) data.scheduled = String(Number(data.scheduled ?? 0) + 1);
+			const samples = this.buffer?.getChannelData(0);
+			if (
+				connected.has(this) &&
+				(horizon
+					? samples?.every((sample) => sample === 0.5)
+					: samples?.some((sample) => Math.abs(sample) > 0.001))
+			) {
+				data.heard = "yes";
+				data.routed = String(Number(data.routed ?? 0) + 1);
+			}
+			return result;
+		};
+	}, horizon);
+}
+
 for (const [name, width, height] of [
 	["desktop", 1280, 840],
 	["phone", 390, 844],
@@ -11,14 +43,7 @@ for (const [name, width, height] of [
 			baseURL,
 			permissions: ["microphone"],
 		});
-		await listener.addInitScript(() => {
-			const start = AudioBufferSourceNode.prototype.start;
-			AudioBufferSourceNode.prototype.start = function (...args) {
-				if (this.buffer?.getChannelData(0).some((x) => Math.abs(x) > 0.001))
-					document.body.dataset.heard = "yes";
-				return start.apply(this, args);
-			};
-		});
+		await observePlayback(listener);
 		const shot = async (state: string) => {
 			if (process.env.SCREENSHOTS)
 				await page.screenshot({
@@ -94,15 +119,8 @@ test("playback discards frames beyond the scheduling horizon before allocation",
 			data.allocations = String(Number(data.allocations ?? 0) + 1);
 			return createBuffer.apply(this, args);
 		};
-		const start = AudioBufferSourceNode.prototype.start;
-		AudioBufferSourceNode.prototype.start = function (...args) {
-			const data = document.body.dataset;
-			data.scheduled = String(Number(data.scheduled ?? 0) + 1);
-			if (this.buffer?.getChannelData(0).every((sample) => sample === 0.5))
-				data.heard = "yes";
-			return start.apply(this, args);
-		};
 	});
+	await observePlayback(page, true);
 	await page.routeWebSocket("**/socket", (socket) => {
 		socket.onMessage((message) => {
 			if (typeof message !== "string" || JSON.parse(message).type !== "join")
@@ -137,6 +155,7 @@ test("playback discards frames beyond the scheduling horizon before allocation",
 	const body = page.locator("body");
 	await expect(body).toHaveAttribute("data-heard", "yes");
 	await expect(body).toHaveAttribute("data-scheduled", "13");
+	await expect(body).toHaveAttribute("data-routed", "13");
 	await expect(body).toHaveAttribute("data-allocations", "13");
 });
 
