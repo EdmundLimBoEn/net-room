@@ -66,12 +66,16 @@ test.each([
 	expect((await fetch(url, { headers: { Origin: origin } })).status).toBe(403);
 });
 
-test("accepts a matching loopback Origin when PUBLIC_ORIGIN is empty", async () => {
-	server.stop(true);
-	server = startServer(0, { publicOrigin: "" });
-	const { socket } = await openSocket(`http://127.0.0.1:${server.port}`);
-	expect(socket.readyState).toBe(WebSocket.OPEN);
-});
+test.each(["127.0.0.1", "localhost"])(
+	"joins from %s when PUBLIC_ORIGIN is empty",
+	async (host) => {
+		const { socket, packets } = await openSocket(`http://${host}:${server.port}`);
+		socket.send(JSON.stringify({ type: "join", call: "K0EDL" }));
+		await eventually(() =>
+			packets.some((p) => p.event === "joined" && p.call === "K0EDL"),
+		);
+	},
+);
 
 test("accepts a matching Origin for upgrade", async () => {
 	const origin = `http://127.0.0.1:${server.port}`;
