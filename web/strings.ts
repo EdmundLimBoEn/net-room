@@ -19,6 +19,7 @@ export const s = {
 	hold: "Hold to talk",
 	release: "Release to listen",
 	locked: "Floor in use",
+	micUnavailable: "Microphone unavailable. Talk when it is available again.",
 	space: "Hold Space to talk",
 	roster: "Stations",
 	activity: "Activity",
