@@ -3,16 +3,16 @@ class Capture extends AudioWorkletProcessor {
 	constructor() {
 		super();
 		if (sampleRate !== 16000) {
-			// Evaluate the low-pass filter at each reachable fractional output position.
+			// Precompute a bounded low-pass filter table for fractional output positions.
 			const radius = Math.ceil(sampleRate / (sampleRate > 16000 ? 1500 : 500));
 			const cutoff = Math.min(7000 / sampleRate, 0.5);
 			// The phase accumulator only visits multiples of the rates’ GCD.
 			let step = 16000;
 			let remainder = sampleRate;
 			while (remainder) [step, remainder] = [remainder, step % remainder];
-			this.phaseStep = step;
+			this.phaseStep = Math.max(step, 16000 / 256);
 			this.taps = [];
-			for (let phase = 0; phase < 16000; phase += step) {
+			for (let phase = 0; phase <= 16000; phase += this.phaseStep) {
 				const taps = new Float64Array(2 * radius + 1);
 				let sum = 0;
 				for (let i = 0; i < taps.length; i++) {
@@ -53,7 +53,13 @@ class Capture extends AudioWorkletProcessor {
 				if (this.history) {
 					let index = this.historyIndex;
 					// Sum deviations to preserve constant signals exactly at unity gain.
-					for (const tap of this.taps[this.phase / this.phaseStep]) {
+					const position = this.phase / this.phaseStep;
+					const lower = Math.floor(position);
+					const fraction = position - lower;
+					const taps = this.taps[lower];
+					const next = this.taps[lower + 1];
+					for (let i = 0; i < taps.length; i++) {
+						const tap = fraction ? taps[i] + fraction * (next[i] - taps[i]) : taps[i];
 						filtered += tap * (this.history[index] - value);
 						if (++index === this.history.length) index = 0;
 					}
