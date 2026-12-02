@@ -10,6 +10,8 @@ export const s = {
 	offline: "Disconnected. Join again.",
 	micNotFound: "Connect a microphone and join again.",
 	micStartError: "Microphone could not start. Check the device or close other apps using it, then join again.",
+	micApiUnavailable:
+		"Microphone access is unavailable. Open this room over HTTPS in a browser that supports microphone access, then join again.",
 	micPermissionError: "Allow microphone access and join again.",
 	audioError: "Audio setup failed. Join again.",
 	micDisconnected: "Microphone disconnected. Reconnect it and join again.",
