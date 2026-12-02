@@ -8,6 +8,7 @@ export const s = {
 	invalid: "Check your call sign.",
 	duplicate: "Call sign in use.",
 	offline: "Disconnected. Join again.",
+	micNotFound: "Connect a microphone and join again.",
 	micPermissionError: "Allow microphone access and join again.",
 	audioError: "Audio setup failed. Join again.",
 	micDisconnected: "Microphone disconnected. Reconnect it and join again.",

@@ -551,6 +551,24 @@ test("microphone permission denial retains its own message", async ({
 	await expect(join).toBeEnabled();
 });
 
+test("missing microphone prompts the user to connect one", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		navigator.mediaDevices.getUserMedia = async () => {
+			throw new DOMException("No input device", "NotFoundError");
+		};
+	});
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	const join = page.getByRole("button", { name: s.join });
+	await join.click();
+	await expect(page.locator("#error")).toHaveText(
+		"Connect a microphone and join again.",
+	);
+	await expect(join).toBeEnabled();
+});
+
 test("a late microphone grant cannot take over a newer join", async ({
 	page,
 }) => {

@@ -244,8 +244,13 @@ el("entry").onsubmit = async (event) => {
 			mic = await navigator.mediaDevices.getUserMedia({
 				audio: { channelCount: 1, echoCancellation: true },
 			});
-		} catch {
-			if (attempt === owner) reset(s.micPermissionError);
+		} catch (error) {
+			if (attempt === owner)
+				reset(
+					error instanceof DOMException && error.name === "NotFoundError"
+						? s.micNotFound
+						: s.micPermissionError,
+				);
 			return;
 		}
 		if (attempt !== owner) {
