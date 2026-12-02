@@ -71,11 +71,17 @@ function micAvailable(owner: JoinAttempt | undefined) {
 }
 function renderPtt() {
 	const own = talker === call;
-	const available = micAvailable(attempt);
-	ptt.disabled = !available || Boolean(talker && !own);
-	el("hint").textContent = available ? s.space : s.micUnavailable;
+	const audioRunning = attempt?.audio.state === "running";
+	ptt.disabled = !canTransmit(attempt) || Boolean(talker && !own);
+	el("hint").textContent = !audioRunning
+		? s.audioPausedHint
+		: micAvailable(attempt)
+			? s.space
+			: s.micUnavailable;
 	ptt.dataset.state = own ? "own" : "listen";
-	el("action").textContent = own ? s.release : talker ? s.locked : s.hold;
+	el("action").textContent = !audioRunning
+		? s.audioPaused
+		: own ? s.release : talker ? s.locked : s.hold;
 }
 function canTransmit(owner: JoinAttempt | undefined) {
 	return (
@@ -300,6 +306,7 @@ el("entry").onsubmit = async (event) => {
 			el("resume").hidden = running;
 			if (running) el("resumeError").textContent = "";
 			else up();
+			renderPtt();
 		};
 		let mic: MediaStream;
 		try {
