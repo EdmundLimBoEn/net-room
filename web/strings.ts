@@ -32,6 +32,8 @@ export const s = {
 	talking: "is talking",
 	released: "released the floor",
 	timedOut: "reached the time limit",
+	audioPaused: "Audio paused",
+	audioPausedHint: "Enable audio to talk",
 	resume: "Enable audio",
 	resumeError: "Audio could not resume. Click Enable audio to try again.",
 } as const;
