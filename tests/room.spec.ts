@@ -897,7 +897,7 @@ test("countdown only mutates when the displayed second changes", async ({
 	await expect(clock).toHaveAttribute("data-mutations", "3");
 });
 
-test("Space scrolls the focused Activity log without taking the floor", async ({
+test("Space preserves scrolling shortcuts and only takes the floor unmodified", async ({
 	page,
 }) => {
 	const floorMessages: string[] = [];
@@ -941,9 +941,32 @@ test("Space scrolls the focused Activity log without taking the floor", async ({
 	await expect.poll(() => log.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
 	expect(floorMessages).toEqual([]);
 
-	await ptt.focus();
+	await log.evaluate((element) => element.blur());
+	const body = page.locator("body");
+	await expect(body).toBeFocused();
+	await body.evaluate((element) => {
+		window.addEventListener("keydown", (event) => {
+			if (event.code === "Space")
+				element.dataset.spacePrevented = String(event.defaultPrevented);
+		});
+	});
+	for (const modifier of ["Shift", "Control", "Alt", "Meta"]) {
+		await page.keyboard.press(`${modifier}+Space`);
+		await expect(body).toHaveAttribute("data-space-prevented", "false");
+		expect(floorMessages).toEqual([]);
+	}
+
 	await page.keyboard.down("Space");
+	await expect(body).toHaveAttribute("data-space-prevented", "true");
 	await expect.poll(() => floorMessages).toEqual(["take"]);
 	await page.keyboard.up("Space");
 	await expect.poll(() => floorMessages).toEqual(["take", "release"]);
+
+	await ptt.focus();
+	await page.keyboard.down("Space");
+	await expect.poll(() => floorMessages).toEqual(["take", "release", "take"]);
+	await page.keyboard.down("Shift");
+	await page.keyboard.up("Space");
+	await page.keyboard.up("Shift");
+	await expect.poll(() => floorMessages).toEqual(["take", "release", "take", "release"]);
 });
