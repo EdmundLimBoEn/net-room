@@ -309,6 +309,10 @@ ptt.onlostpointercapture = ptt.onpointerup = ptt.onpointercancel = (e) =>
 window.onkeydown = (e) => {
 	if (
 		e.code !== "Space" ||
+		e.shiftKey ||
+		e.ctrlKey ||
+		e.altKey ||
+		e.metaKey ||
 		el("room").hidden ||
 		(e.target instanceof HTMLElement &&
 			e.target.closest("input,textarea,button,#log") &&
