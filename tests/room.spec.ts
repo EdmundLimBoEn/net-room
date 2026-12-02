@@ -209,6 +209,38 @@ for (const input of ["pointer", "Space"] as const) {
 	});
 }
 
+test("releasing the primary mouse button closes the microphone while another button is held", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		const getUserMedia = navigator.mediaDevices.getUserMedia.bind(
+			navigator.mediaDevices,
+		);
+		navigator.mediaDevices.getUserMedia = async (constraints) => {
+			const stream = await getUserMedia(constraints);
+			Object.assign(window, { micTrack: stream.getAudioTracks()[0] });
+			return stream;
+		};
+	});
+	const micEnabled = () =>
+		page.evaluate(() => (window as unknown as { micTrack: MediaStreamTrack }).micTrack.enabled);
+	await page.goto("/");
+	await page.getByLabel(s.call, { exact: true }).fill("K0EDL");
+	await page.getByRole("button", { name: s.join }).click();
+	await expect(page.locator("#room")).toBeVisible();
+	await page.locator("#ptt").hover();
+	await page.mouse.down({ button: "left" });
+	await expect(page.locator("#status")).toHaveText(`${s.now}: K0EDL`);
+	await expect.poll(micEnabled).toBe(true);
+
+	await page.mouse.down({ button: "right" });
+	await expect.poll(micEnabled).toBe(true);
+	await page.mouse.up({ button: "left" });
+	await expect.poll(micEnabled).toBe(false);
+	await expect(page.locator("#status")).toHaveText(s.idle);
+	await page.mouse.up({ button: "right" });
+});
+
 test("a second press takes the floor before the previous release is acknowledged", async ({
 	page,
 }) => {
