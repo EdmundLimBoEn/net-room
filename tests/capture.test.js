@@ -22,14 +22,17 @@ function createCapture(sampleRate, frames) {
 	return capture;
 }
 
-function captureSamples(sampleRate, inputSample) {
+function captureSamples(sampleRate, ...inputSamples) {
 	const frames = [];
 	const capture = createCapture(sampleRate, frames);
 	capture.port.onmessage({ data: true });
 	for (let offset = 0; offset < sampleRate; offset += 128) {
-		const input = new Float32Array(Math.min(128, sampleRate - offset));
-		for (let i = 0; i < input.length; i++) input[i] = inputSample(offset + i);
-		capture.process([[input]]);
+		const channels = inputSamples.map((inputSample) => {
+			const input = new Float32Array(Math.min(128, sampleRate - offset));
+			for (let i = 0; i < input.length; i++) input[i] = inputSample(offset + i);
+			return input;
+		});
+		capture.process([channels]);
 	}
 	return frames;
 }
@@ -89,3 +92,16 @@ test("capture bounds filter allocation at a near-48 kHz device rate", () => {
 	expect(toneAmplitude(frames, 4000)).toBeGreaterThan(0.95);
 	expect(toneAmplitude(tone(12000), 4000)).toBeLessThan(0.01);
 });
+
+for (const sampleRate of [16000, 48000]) {
+	test(`capture mixes stereo channels at ${sampleRate} Hz`, () => {
+		for (const channels of [[0, 0.5], [0.5, 0], [0.25, 0.25]]) {
+			const frames = captureSamples(sampleRate, ...channels.map((value) => () => value));
+			expect(frames).toHaveLength(50);
+			for (const frame of frames) {
+				expect(frame).toHaveLength(320);
+				expect(frame.every((sample) => sample === 8192)).toBe(true);
+			}
+		}
+	});
+}

@@ -35,9 +35,12 @@ class Capture extends AudioWorkletProcessor {
 		};
 	}
 	process(inputs) {
-		const channel = inputs[0]?.[0];
-		if (!this.enabled || !channel) return true;
-		for (const value of channel) {
+		const channels = inputs[0];
+		if (!this.enabled || !channels?.length) return true;
+		for (let i = 0; i < channels[0].length; i++) {
+			let value = channels[0][i];
+			for (let c = 1; c < channels.length; c++) value += channels[c][i];
+			value /= channels.length;
 			if (this.history) {
 				if (!this.historyReady) {
 					this.history.fill(value);
