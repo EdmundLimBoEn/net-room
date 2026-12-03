@@ -81,7 +81,11 @@ try {
 	b.socket.send(new Uint8Array(640).fill(9));
 	const chatText = "Smoke check";
 	b.send("chat", { text: chatText });
-	const frame = new Uint8Array(640).fill(17);
+	const waveform = [0x1234, -0x2345, 0x3456, -0x4567];
+	const frame = new Uint8Array(640);
+	const pcm = new DataView(frame.buffer);
+	for (let i = 0; i < 320; i++)
+		pcm.setInt16(i * 2, waveform[i % waveform.length], true);
 	a.socket.send(frame);
 	const chat = await a.until((m) => {
 		assert.ok(!(m instanceof Uint8Array), "Locked station transmitted");
@@ -89,7 +93,11 @@ try {
 		return m.type === "chat" && m.call === second;
 	});
 	assert.equal(chat.text, chatText, "Chat text mismatch");
-	assert.deepEqual(await b.until((m) => m instanceof Uint8Array), frame);
+	assert.deepEqual(
+		await b.until((m) => m instanceof Uint8Array),
+		frame,
+		"PCM frame mismatch",
+	);
 	expectedCloses.add(a.socket);
 	a.socket.close();
 	await b.until(
