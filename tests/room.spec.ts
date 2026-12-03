@@ -2,8 +2,10 @@ import { createServer } from "node:http";
 import { test, expect, type Page } from "@playwright/test";
 import { s } from "../web/strings";
 
+const waveform = [0x1234, -0x2345, 0x3456, -0x4567];
+
 async function observePlayback(page: Page, horizon = false) {
-	await page.addInitScript((horizon) => {
+	await page.addInitScript(({ horizon, waveform }) => {
 		const connected = new WeakSet<AudioBufferSourceNode>();
 		const connect = AudioBufferSourceNode.prototype.connect;
 		AudioBufferSourceNode.prototype.connect = function (
@@ -24,14 +26,15 @@ async function observePlayback(page: Page, horizon = false) {
 				connected.has(this) &&
 				(horizon
 					? samples?.every((sample) => sample === 0.5)
-					: samples?.some((sample) => Math.abs(sample) > 0.001))
+					: samples?.length === 320 &&
+					samples.every((sample, i) => sample === waveform[i % waveform.length] / 32768))
 			) {
 				data.heard = "yes";
 				data.routed = String(Number(data.routed ?? 0) + 1);
 			}
 			return result;
 		};
-	}, horizon);
+	}, { horizon, waveform });
 }
 
 for (const [name, width, height] of [
@@ -44,6 +47,22 @@ for (const [name, width, height] of [
 			permissions: ["microphone"],
 		});
 		await observePlayback(listener);
+		// Keep the real microphone capture and floor gating, but give the relay
+		// a deterministic payload once capture produces a non-silent frame.
+		await page.addInitScript((waveform) => {
+			const send = WebSocket.prototype.send;
+			WebSocket.prototype.send = function (data) {
+				if (data instanceof ArrayBuffer && data.byteLength === 640 &&
+					new Int16Array(data).some((sample) => Math.abs(sample) > 33)) {
+					const frame = new ArrayBuffer(640);
+					const pcm = new DataView(frame);
+					for (let i = 0; i < 320; i++)
+						pcm.setInt16(i * 2, waveform[i % waveform.length], true);
+					data = frame;
+				}
+				return send.call(this, data);
+			};
+		}, waveform);
 		const shot = async (state: string) => {
 			if (process.env.SCREENSHOTS)
 				await page.screenshot({

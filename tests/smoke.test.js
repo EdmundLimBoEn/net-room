@@ -37,6 +37,7 @@ function runJoinedSmoke(
 	publicOrigin,
 	delayedChat = false,
 	chatText,
+	swapAudioBytes = false,
 ) {
 	return Bun.spawnSync({
 		cmd: [
@@ -79,7 +80,14 @@ function runJoinedSmoke(
 					if (typeof data !== "string") {
 						if (talker === this.call) {
 							for (const station of stations) {
-								if (station !== this) station.deliver(data.buffer);
+								if (station !== this) {
+									const frame = data.slice();
+									if (${swapAudioBytes}) {
+										for (let i = 0; i < frame.length; i += 2)
+											[frame[i], frame[i + 1]] = [frame[i + 1], frame[i]];
+									}
+									station.deliver(frame.buffer);
+								}
 							}
 						}
 						return;
@@ -194,3 +202,10 @@ for (const [label, chatText] of [
 		expect(result.stdout.toString()).not.toContain("PASS");
 	});
 }
+
+test("smoke rejects a relay that swaps PCM sample bytes", () => {
+	const result = runJoinedSmoke(false, undefined, undefined, false, undefined, true);
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr.toString()).toContain("PCM frame mismatch");
+	expect(result.stdout.toString()).not.toContain("PASS");
+});
